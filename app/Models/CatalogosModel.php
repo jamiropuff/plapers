@@ -139,12 +139,14 @@ class CatalogosModel extends Model
                 ->get()
                 ->getRowArray();
 
-            if (!$descuento) {
-                throw new \RuntimeException(
-                    "No existe un descuento configurado para la categoría "
-                        . $producto['id_categoria']
-                        . " con {$totalPlacas} placas."
-                );
+            // Sin descuento aplicable: se cobra el precio normal.
+            if (!$descuento || $descuento['precio_final'] === null) {
+                return [
+                    'id_producto'      => (int) $producto['id_producto'],
+                    'id_categoria'     => (int) $producto['id_categoria'],
+                    'precio_unitario'  => (float) $producto['precio_unitario'],
+                    'tipo_precio'      => 'NORMAL'
+                ];
             }
 
             return [
@@ -156,6 +158,91 @@ class CatalogosModel extends Model
             ];
         }
 
-        throw new \RuntimeException('El tipo de usuario no es válido.');
+        // Tipo de usuario desconocido: precio normal.
+        return [
+            'id_producto'      => (int) $producto['id_producto'],
+            'id_categoria'     => (int) $producto['id_categoria'],
+            'precio_unitario'  => (float) $producto['precio_unitario'],
+            'tipo_precio'      => 'NORMAL'
+        ];
+    }
+
+    /**
+     * Calcula precios y totales del carrito con la misma regla que se cobra.
+     *
+     * - Tipo 1: precio_unitario del producto.
+     * - Tipo 2: se cuentan TODAS las placas y se toma precio_final del rango
+     *   de plap_cat_descuentos de la categoría (si no hay, precio_unitario).
+     *
+     * @param array $productos   Items del carrito (id_producto, cantidad, ...).
+     * @param int   $tipoUsuario 1 normal, 2 descuento.
+     * @param int   $idTipoEnvio 1 envío a domicilio, 2 recoger en oficina, 0 sin definir.
+     */
+    public function cotizarCarrito(array $productos, int $tipoUsuario, int $idTipoEnvio = 0): array
+    {
+        $validados = [];
+        $totalPlacas = 0;
+
+        foreach ($productos as $indice => $item) {
+            $idProducto = (int) ($item['id_producto'] ?? 0);
+            $cantidad   = (int) ($item['cantidad'] ?? 0);
+
+            if ($idProducto < 1 || $cantidad < 1) {
+                throw new \RuntimeException('Producto o cantidad no válida.');
+            }
+
+            $producto = $this->db->table('plap_cat_productos')
+                ->where('id_producto', $idProducto)
+                ->where('activo', 1)
+                ->get()
+                ->getRowArray();
+
+            if (!$producto) {
+                throw new \RuntimeException("El producto {$idProducto} no está disponible.");
+            }
+
+            $totalPlacas += $cantidad;
+            $validados[] = ['indice' => $indice, 'item' => $item, 'producto' => $producto, 'cantidad' => $cantidad];
+        }
+
+        $detalle = [];
+        $totalProductos = 0.0;
+
+        foreach ($validados as $registro) {
+            $precio = $this->obtenerPrecioCheckout(
+                (int) $registro['producto']['id_producto'],
+                $totalPlacas,
+                $tipoUsuario
+            );
+
+            $precioUnitario = round((float) $precio['precio_unitario'], 2);
+            $importe = round($precioUnitario * $registro['cantidad'], 2);
+            $totalProductos += $importe;
+
+            $detalle[] = $registro + [
+                'precio_unitario' => $precioUnitario,
+                'importe'         => $importe,
+                'tipo_precio'     => $precio['tipo_precio'],
+            ];
+        }
+
+        $totalProductos = round($totalProductos, 2);
+
+        // Los precios incluyen IVA.
+        $subtotal = round($totalProductos / 1.16, 2);
+        $iva = round($totalProductos - $subtotal, 2);
+
+        // Envío: $192 por cada bloque de hasta 20 placas.
+        $envio = $idTipoEnvio === 1 ? (float) (ceil($totalPlacas / 20) * 192) : 0.0;
+
+        return [
+            'detalle'         => $detalle,
+            'total_placas'    => $totalPlacas,
+            'total_productos' => $totalProductos,
+            'subtotal'        => $subtotal,
+            'iva'             => $iva,
+            'envio'           => $envio,
+            'total'           => round($totalProductos + $envio, 2),
+        ];
     }
 }

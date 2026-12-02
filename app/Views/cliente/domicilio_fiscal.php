@@ -183,8 +183,8 @@
                                         <i class="fa-solid fa-file-pdf me-1"></i> Constancia de Situación Fiscal (Opcional)
                                     </h6>
                                     <div class="p-3 bg-black rounded border border-secondary">
-                                        <label class="form-label text-white small">Adjuntar CSF actualizada en formato PDF (máx. 5MB)</label>
-                                        <input type="file" id="fisc_archivo" name="documento_situacion_fiscal" class="form-control bg-dark text-white border-secondary" accept="application/pdf">
+                                        <label class="form-label text-white small">Adjuntar CSF actualizada en PDF o imagen JPG/PNG (máx. 5MB)</label>
+                                        <input type="file" id="fisc_archivo" name="documento_situacion_fiscal" class="form-control bg-dark text-white border-secondary" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
                                         <div id="fisc_csf_actual" class="mt-2 text-success small" style="<?= !empty($facturacion->documento_situacion_fiscal) ? '' : 'display:none;' ?>">
                                                 <i class="fa-solid fa-circle-check me-1"></i> Constancia cargada previamente:
                                                 <a id="fisc_csf_link" href="<?= !empty($facturacion->documento_situacion_fiscal) ? base_url('uploads/constancias/' . esc($facturacion->documento_situacion_fiscal)) : '#' ?>" target="_blank" rel="noopener noreferrer" class="text-info text-decoration-underline ms-1">

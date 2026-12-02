@@ -224,8 +224,8 @@ $valor = static fn($obj, $key) => (string)($obj->{$key} ?? '');
               </div>
             <?php endforeach; ?>
             <div class="checkout-field">
-              <label for="fiscal_constancia" class="form-label">Constancia de Situación Fiscal</label>
-              <input type="file" id="fiscal_constancia" name="fiscal_constancia" accept=".pdf,.jpg,.jpeg,.png" <?= $facturacionActiva ? 'disabled' : '' ?>>
+              <label for="fiscal_constancia" class="form-label">Constancia de Situación Fiscal <small>(PDF o imagen, máx. 5 MB)</small></label>
+              <input type="file" id="fiscal_constancia" name="fiscal_constancia" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
             </div>
           </div>
           <div class="checkout-actions"><a href="<?= base_url('domicilio-fiscal') ?>">Administrar domicilios fiscales</a></div>
@@ -480,7 +480,6 @@ $valor = static fn($obj, $key) => (string)($obj->{$key} ?? '');
       entrega.querySelectorAll('input, select, textarea').forEach(campo => {
 
         // El nombre visible nunca debe ser editable.
-        console.log("campo: ", campo)
         if (campo.id === 'nombre_completo') {
           campo.readOnly = true;
           campo.disabled = true;
@@ -512,6 +511,10 @@ $valor = static fn($obj, $key) => (string)($obj->{$key} ?? '');
       facturacion.querySelectorAll('input, select, textarea').forEach(campo => {
         if (!requiereFactura) {
           campo.disabled = true;
+          campo.required = false;
+        } else if (campo.id === 'fiscal_constancia') {
+          // La constancia se adjunta a la orden, aun con un domicilio fiscal registrado.
+          campo.disabled = false;
           campo.required = false;
         } else {
           campo.disabled = idFiscal.value !== '0';
@@ -611,6 +614,49 @@ $valor = static fn($obj, $key) => (string)($obj->{$key} ?? '');
     const seccionEntrega = document.getElementById('seccionEntrega');
     const CHECKOUT_DRAFT_KEY = 'checkoutPaso2Draft';
 
+    // Leer las opciones elegidas en el carrito (paso 1).
+    function obtenerBorrador() {
+      try {
+        return JSON.parse(localStorage.getItem(CHECKOUT_DRAFT_KEY) || '{}') || {};
+      } catch (error) {
+        return {};
+      }
+    }
+
+    // El usuario siempre debe elegir tipo de envío y método de pago.
+    function opcionesCompletas() {
+      const borrador = obtenerBorrador();
+      const envioValido = ['true', 'false'].includes(String(borrador.tipo_envio));
+      const pagoValido = ['PAYPAL', 'DEPOSITO'].includes(String(borrador.metodo_pago));
+      return envioValido && pagoValido;
+    }
+
+    function pedirOpciones() {
+      if (typeof Swal === 'undefined') {
+        alert('Selecciona tu Tipo de envío y tu Método de pago en el carrito para continuar.');
+        window.location.href = '<?= base_url('carrito') ?>';
+        return;
+      }
+
+      Swal.fire({
+        icon: 'warning',
+        title: 'Faltan datos de tu compra',
+        text: 'Selecciona tu Tipo de envío y tu Método de pago en el carrito para continuar.',
+        confirmButtonText: 'Ir al carrito',
+        confirmButtonColor: '#ef393e',
+        allowOutsideClick: false
+      }).then(() => {
+        window.location.href = '<?= base_url('carrito') ?>';
+      });
+    }
+
+    // SweetAlert se carga en el footer: esperar a que el documento termine.
+    document.addEventListener('DOMContentLoaded', () => {
+      if (!opcionesCompletas()) {
+        pedirOpciones();
+      }
+    });
+
     // Recuperar el tipo de envío guardado en el paso 1.
     function obtenerTipoEnvio() {
       // console.log('obtenerTipoEnvio');
@@ -673,9 +719,6 @@ $valor = static fn($obj, $key) => (string)($obj->{$key} ?? '');
       });
 
       var nombreCompleto = document.getElementById('nombre_completo');
-      console.log({
-        nombreCompleto
-      });
 
       if (nombreCompleto) {
         nombreCompleto.readOnly = true;
@@ -783,7 +826,6 @@ $valor = static fn($obj, $key) => (string)($obj->{$key} ?? '');
             'fiscal'
           );
 
-          document.getElementById('fiscal_constancia').disabled = false;
           actualizarTipoPersona();
         }
       });
@@ -836,6 +878,30 @@ $valor = static fn($obj, $key) => (string)($obj->{$key} ?? '');
 
     form.addEventListener('submit', event => {
 
+      if (!opcionesCompletas()) {
+        event.preventDefault();
+        pedirOpciones();
+        return;
+      }
+
+      // Validar la constancia (opcional): PDF o imagen, máximo 5 MB.
+      const constancia = document.getElementById('fiscal_constancia');
+      const archivoConstancia = constancia && !constancia.disabled ? constancia.files[0] : null;
+      if (archivoConstancia) {
+        const extension = archivoConstancia.name.split('.').pop().toLowerCase();
+        if (!['pdf', 'jpg', 'jpeg', 'png'].includes(extension) || archivoConstancia.size > 5 * 1024 * 1024) {
+          event.preventDefault();
+          Swal.fire({
+            icon: 'warning',
+            title: 'Constancia no válida',
+            text: 'La constancia debe ser PDF, JPG o PNG y pesar máximo 5 MB.',
+            confirmButtonText: 'Aceptar',
+            confirmButtonColor: '#ef393e'
+          });
+          return;
+        }
+      }
+
       const productos = JSON.parse(
         localStorage.getItem('Carrito') || '[]'
       );
@@ -850,14 +916,7 @@ $valor = static fn($obj, $key) => (string)($obj->{$key} ?? '');
         JSON.stringify(carritoBackend);
 
       const tipoEnvio = obtenerTipoEnvio();
-      const envio = document.querySelector(
-        'input[name="tipo_envio"]:checked'
-      );
-
-      const requiereEnvio =
-        tipoEnvio === 'true' ||
-        tipoEnvio === '1' ||
-        envio?.value === 'true';
+      const requiereEnvio = tipoEnvio === 'true';
 
       const requiereFactura =
         document.getElementById('requiere_factura').checked;
@@ -1069,9 +1128,7 @@ $valor = static fn($obj, $key) => (string)($obj->{$key} ?? '');
       }
 
 
-      const borrador = JSON.parse(
-        localStorage.getItem('checkoutPaso2Draft') || '{}'
-      );
+      const borrador = obtenerBorrador();
 
       document.getElementById('id_tipo_envio').value =
         requiereEnvio ? '1' : '2';

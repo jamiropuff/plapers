@@ -80,10 +80,20 @@ $facturacion = $datosFacturacion ?? null;
         <div class="card sub-bg text-white mt-3">
             <div class="card-body">
                 <h5 class="fw-bold">Datos de facturación</h5>
-                <p class="mb-1"><strong>Razón social:</strong> <?= esc($facturacion->razon_social ?? '') ?></p>
+                <?php
+                $titularFiscal = (int) ($facturacion->tipo_persona ?? 1) === 2
+                    ? ($facturacion->razon_social ?? '')
+                    : trim(implode(' ', array_filter([
+                        $facturacion->nombres ?? '', $facturacion->paterno ?? '', $facturacion->materno ?? ''
+                    ], static fn($v) => $v !== '' && $v !== '0' && $v !== null)));
+                if ($titularFiscal === '') {
+                    $titularFiscal = $facturacion->razon_social ?? '';
+                }
+                ?>
+                <p class="mb-1"><strong><?= (int) ($facturacion->tipo_persona ?? 1) === 2 ? 'Razón social' : 'Nombre' ?>:</strong> <?= esc($titularFiscal) ?></p>
                 <p class="mb-1"><strong>RFC:</strong> <?= esc($facturacion->rfc ?? '') ?></p>
-                <p class="mb-1"><strong>Régimen fiscal:</strong> <?= esc($facturacion->regimen_fiscal ?? '') ?></p>
-                <p class="mb-0"><strong>Código postal:</strong> <?= esc($facturacion->codigo_postal ?? '') ?></p>
+                <p class="mb-1"><strong>Código postal:</strong> <?= esc($facturacion->codigo_postal ?? '') ?></p>
+                <p class="mb-0"><strong>Constancia de situación fiscal:</strong> <?= !empty($constanciaAdjunta) ? 'Adjunta' : 'No adjuntada' ?></p>
             </div>
         </div>
         <?php endif; ?>
@@ -119,8 +129,6 @@ window.checkoutPaso3 = <?= json_encode([
     'idTipoEnvio' => (int) ($idTipoEnvio ?? 0),
     'idTipoPago' => (int) ($idTipoPago ?? 0),
     'requiereFactura' => (int) ($requiereFactura ?? 0),
-    'idDireccion' => (int) session()->get('Checkout_Id_Direccion'),
-    'idFacturacion' => (int) session()->get('Checkout_Id_Facturacion'),
     'csrfName' => csrf_token(),
     'csrfHash' => csrf_hash(),
 ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;

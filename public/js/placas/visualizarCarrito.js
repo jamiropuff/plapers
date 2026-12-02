@@ -13,128 +13,89 @@ function escapar(valor) {
 }
 
 
-/**
- * Compara las personalizaciones de dos placas.
- */
-function mismaPersonalizacion(a, b) {
-    if (!a || !b) {
-        return !a && !b;
-    }
-
-    return (
-        String(a.posicion ?? '') === String(b.posicion ?? '') &&
-        String(a.linea1?.texto ?? '') === String(b.linea1?.texto ?? '') &&
-        String(a.linea1?.fuente ?? '') === String(b.linea1?.fuente ?? '') &&
-        String(a.linea2?.texto ?? '') === String(b.linea2?.texto ?? '') &&
-        String(a.linea2?.fuente ?? '') === String(b.linea2?.fuente ?? '') &&
-        String(a.linea3?.texto ?? '') === String(b.linea3?.texto ?? '') &&
-        String(a.linea3?.fuente ?? '') === String(b.linea3?.fuente ?? '') &&
-        String(a.color ?? '') === String(b.color ?? '') &&
-        String(a.acabado ?? '') === String(b.acabado ?? '')
-    );
-}
-
-
 /* =========================================================
-   DESCUENTOS DEL CARRITO
+   PRECIOS DEL CARRITO
+   Los precios se calculan en el servidor (POST /carrito/cotizar) con la
+   misma regla con la que se cobra la orden:
+   - Tipo 1: precio_unitario del producto.
+   - Tipo 2: precio_final del rango de plap_cat_descuentos según el total
+     de placas del carrito (si no hay rango, precio_unitario).
    ========================================================= */
 
-let catalogoDescuentos = [];
-let catalogoDescuentosCargado = false;
+let ultimaCotizacion = null;
 
-// Leer el tipo de usuario de la cookie.
-function obtenerTipoUsuario() {
-    const cookie = document.cookie
-        .split('; ')
-        .find(fila => fila.startsWith('Tipo_Usuario='));
-
-    return cookie ? Number(cookie.split('=').slice(1).join('=')) : 1;
+// ¿Estamos en el paso 3 (verificación de la orden)?
+function esPaso3() {
+    return typeof window.checkoutPaso3 === 'object' && window.checkoutPaso3 !== null;
 }
 
-// Consultar el catálogo de descuentos.
-async function cargarCatalogoDescuentos() {
+// Tipo de envío para cotizar: 1 domicilio, 2 oficina, 0 sin definir.
+function tipoEnvioCotizacion() {
+    if (esPaso3()) {
+        return Number(window.checkoutPaso3.idTipoEnvio) || 0;
+    }
+
+    const radio = document.querySelector('input[name="tipo_envio"]:checked');
+    if (!radio) return 0;
+    return radio.value === 'true' ? 1 : 2;
+}
+
+// Consultar precios y totales al servidor y actualizarlos en el carrito.
+async function aplicarPreciosCarrito() {
+    const productos = cargarCarrito();
+
+    if (!productos.length) {
+        ultimaCotizacion = null;
+        return true;
+    }
+
     try {
-        const url = `${BASE_URL.replace(/\/$/, '')}/catalogos`;
+        const formData = new FormData();
+        formData.set('productos', JSON.stringify(productos.map(producto => ({
+            id_producto: producto.id_producto,
+            cantidad: producto.cantidad
+        }))));
+        formData.set('id_tipo_envio', String(tipoEnvioCotizacion()));
 
-        const respuesta = await fetch(url);
+        const respuesta = await fetch(`${BASE_URL.replace(/\/$/, '')}/carrito/cotizar`, {
+            method: 'POST',
+            body: formData,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        });
 
-        if (!respuesta.ok) {
-            throw new Error(`Error HTTP ${respuesta.status}`);
+        const resultado = await respuesta.json();
+
+        if (!respuesta.ok || !resultado.precios) {
+            throw new Error(resultado.Msg || `Error HTTP ${respuesta.status}`);
         }
 
-        const catalogos = await respuesta.json();
+        // Actualizar el precio de cada partida con el del servidor.
+        const actuales = cargarCarrito();
 
-        catalogoDescuentos = catalogos.descuentos || [];
+        actuales.forEach((producto, indice) => {
+            const precio = resultado.precios[indice];
+            if (!precio) return;
 
-        catalogoDescuentosCargado = true;
+            producto.precio_unitario = Number(precio.precio_unitario);
+            producto.precio = Number(precio.importe);
+        });
 
-        aplicarPreciosCarrito();
+        localStorage.setItem(CLAVE_CARRITO, JSON.stringify(actuales));
 
+        ultimaCotizacion = resultado.totales;
         return true;
 
     } catch (error) {
-        console.error('Error al cargar descuentos:', error);
+        console.error('Error al cotizar el carrito:', error);
+        ultimaCotizacion = null;
         return false;
     }
 }
 
-// Aplicar los precios correspondientes a cada placa.
-function aplicarPreciosCarrito() {
-    if (!catalogoDescuentosCargado) {
-        return;
-    }
-
-    const productos = cargarCarrito();
-
-    if (!productos.length) {
-        return;
-    }
-
-    // Contar todas las placas del carrito.
-    const totalPlacas = productos.reduce((total, producto) => {
-        return total + (Number(producto.cantidad) || 0);
-    }, 0);
-
-    const tipoUsuario = obtenerTipoUsuario();
-
-    productos.forEach(producto => {
-        const categoria = Number(producto.id_categoria);
-
-        // Buscar la oferta correspondiente a la categoría y cantidad.
-        const oferta = catalogoDescuentos.find(item => {
-            const inicio = Number(item.rango_inicio);
-            const fin = Number(item.rango_fin);
-
-            return (
-                Number(item.id_categoria) === categoria &&
-                totalPlacas >= inicio &&
-                (fin === -1 || totalPlacas <= fin)
-            );
-        });
-
-        // Si no hay una oferta aplicable, conservar el precio actual.
-        if (!oferta) {
-            return;
-        }
-
-        // Tipo 2: precio con descuento.
-        // Tipo 1: precio normal.
-        const precio = Number(
-            tipoUsuario === 2
-                ? oferta.precio_final
-                : oferta.precio
-        );
-
-        if (!Number.isFinite(precio)) {
-            return;
-        }
-
-        producto.precio_unitario = precio;
-        producto.precio = precio * (Number(producto.cantidad) || 0);
-    });
-
-    // Persistir los precios para que la vista los utilice.
-    localStorage.setItem('Carrito', JSON.stringify(productos));
+// Alias por compatibilidad con código existente.
+async function cargarCatalogoDescuentos() {
+    return aplicarPreciosCarrito();
 }
 
 
@@ -199,8 +160,8 @@ function renderizarCarrito() {
                     <div class="mt-2">
                         Total: <strong>${moneda.format(total)}</strong>
                     </div>
-                    <button type="button" class="remove-product mt-2 text-danger"
-                            data-indice="${indice}">Eliminar ×</button>
+                    ${esPaso3() ? '' : `<button type="button" class="remove-product mt-2 text-danger"
+                            data-indice="${indice}">Eliminar ×</button>`}
                 </div>`;
         }
 
@@ -222,10 +183,10 @@ function renderizarCarrito() {
                     <strong>${moneda.format(total)}</strong>
                 </div>
                 <div class="product-removal text-center" style="width:10%">
-                    <button type="button" class="remove-product"
+                    ${esPaso3() ? '' : `<button type="button" class="remove-product"
                             data-indice="${indice}" aria-label="Eliminar">
                         <i class="fa-solid fa-x heading-color"></i>
-                    </button>
+                    </button>`}
                 </div>
             </div>`;
     }
@@ -233,7 +194,7 @@ function renderizarCarrito() {
     const vacio = `
         <div class="p-4 text-center">
             Tu carrito está vacío.
-            <a href="/tienda">Seguir comprando</a>
+            <a href="${BASE_URL.replace(/\/$/, '')}/placas/tienda">Seguir comprando</a>
         </div>`;
 
     escritorio.innerHTML = productos.length
@@ -244,10 +205,6 @@ function renderizarCarrito() {
         ? productos.map((p, i) => generarProducto(p, i, true)).join('')
         : vacio;
 
-    const totales = calcularTotales(productos);
-    const subtotal = moneda.format(totales.totalCompra);
-
-
     actualizarContadorCarrito();
     renderizarPlacasCarrito();
 }
@@ -257,17 +214,10 @@ function renderizarCarrito() {
  * Los importes definitivos deberán calcularse en el backend.
  */
 
-function actualizarResumenPago(paso = 1) {
+function actualizarResumenPago() {
 
-    const borrador = obtenerBorradorCheckout();
-
-    // Paso 1: obtiene el valor del radio.
-    // Paso 3: obtiene el valor guardado en localStorage.
-    const quiereEnvio = paso === 3
-        ? borrador.tipo_envio === 'true'
-        : document.querySelector(
-            'input[name="tipo_envio"]:checked'
-        )?.value === 'true';
+    // Paso 1: valor del radio. Paso 3: valor guardado en la sesión del servidor.
+    const quiereEnvio = tipoEnvioCotizacion() === 1;
 
     const productos = cargarCarrito();
     const totales = calcularTotales(productos);
@@ -588,15 +538,8 @@ document.addEventListener('change', function (event) {
     }
 
     try {
+        // Dispara "carrito:actualizado", que recalcula precios con el servidor.
         actualizarCantidadCarrito(indice, cantidad);
-
-        // Recalcular precios según la cantidad total de placas.
-        aplicarPreciosCarrito();
-
-        renderizarCarrito();
-        actualizarResumenPago(1);
-        validarPaso1();
-
     } catch (error) {
         console.error('Error al actualizar cantidad:', error);
         renderizarCarrito();
@@ -609,27 +552,34 @@ document.addEventListener('click', function (event) {
     const boton = event.target.closest('.remove-product');
     if (!boton) return;
 
+    // Dispara "carrito:actualizado", que recalcula precios con el servidor.
     removerProductoCarrito(Number(boton.dataset.indice));
-
-    aplicarPreciosCarrito();
-
-    renderizarCarrito();
-    actualizarResumenPago(1);
-    validarPaso1();
 });
 
 
-// Inicializar el carrito y cargar el catálogo de descuentos.
-async function inicializarCarrito() {
-    await cargarCatalogoDescuentos();
+// Recalcular precios en el servidor y volver a pintar el carrito y el resumen.
+let cotizacionEnCurso = Promise.resolve();
 
-    // Restaurar las opciones guardadas del checkout.
+function refrescarCarrito() {
+    cotizacionEnCurso = cotizacionEnCurso
+        .catch(() => {})
+        .then(async () => {
+            await aplicarPreciosCarrito();
+            renderizarCarrito();
+            actualizarResumenPago();
+            validarPaso1();
+        });
+
+    return cotizacionEnCurso;
+}
+
+
+// Inicializar el carrito con los precios del servidor.
+async function inicializarCarrito() {
+    // Restaurar primero las opciones guardadas (definen si hay envío).
     restaurarBorradorCheckout();
 
-    // Actualizar la vista del carrito.
-    renderizarCarrito();
-    // actualizarResumenPago();
-    // validarPaso1();
+    await refrescarCarrito();
 }
 
 
@@ -647,18 +597,14 @@ if (document.readyState === 'loading') {
 
 // Actualizar la vista cuando el carrito cambie desde otro componente.
 window.addEventListener('carrito:actualizado', function () {
-    aplicarPreciosCarrito();
-
-    renderizarCarrito();
-    actualizarResumenPago(1);
-    validarPaso1();
+    refrescarCarrito();
 });
 
 
 // Actualizar el resumen cuando cambie el tipo de envío.
 document.addEventListener('change', function (event) {
     if (event.target.matches('input[name="tipo_envio"]')) {
-        actualizarResumenPago(1);
+        actualizarResumenPago();
         validarPaso1();
     }
 });
@@ -733,7 +679,28 @@ function restaurarBorradorCheckout() {
     }
 
     validarPaso1();
-    actualizarResumenPago(1);
+    actualizarResumenPago();
+}
+
+// Guardar en la sesión del servidor el tipo de envío y método de pago,
+// para que el paso 3 y la orden usen siempre lo que el cliente eligió.
+async function sincronizarOpcionesCheckout() {
+    const borrador = obtenerBorradorCheckout();
+
+    try {
+        const formData = new FormData();
+        formData.set('tipo_envio', borrador.tipo_envio ?? '');
+        formData.set('metodo_pago', borrador.metodo_pago ?? '');
+
+        await fetch(`${BASE_URL.replace(/\/$/, '')}/carrito/opciones`, {
+            method: 'POST',
+            body: formData,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        });
+    } catch (error) {
+        console.error('No se pudieron sincronizar las opciones del checkout:', error);
+    }
 }
 
 // Guardar cada cambio automáticamente.
@@ -744,5 +711,9 @@ document.addEventListener('change', function (event) {
         event.target.matches('#disclamer')
     ) {
         guardarBorradorCheckout();
+
+        if (!event.target.matches('#disclamer')) {
+            sincronizarOpcionesCheckout();
+        }
     }
 });

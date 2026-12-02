@@ -731,16 +731,36 @@ class ClientesController extends BaseController
 
         $archivoCSF = null;
         $file = $this->request->getFile('documento_situacion_fiscal');
-        if ($file && $file->isValid() && !$file->hasMoved()) {
-            if ($file->getClientMimeType() === 'application/pdf') {
-                $nombreArchivo = 'csf_u' . $userId . '_' . date('YmdHis') . '.' . $file->getExtension();
-                $targetDir = ROOTPATH . 'uploads/constancias/';
-                if (!is_dir($targetDir)) {
-                    mkdir($targetDir, 0755, true);
-                }
-                $file->move($targetDir, $nombreArchivo);
-                $archivoCSF = $nombreArchivo;
+        if ($file && $file->getError() !== UPLOAD_ERR_NO_FILE) {
+            // PDF o imagen (JPG/PNG), máximo 5 MB.
+            $extension = strtolower($file->getClientExtension());
+            $permitidos = [
+                'pdf'  => ['application/pdf'],
+                'jpg'  => ['image/jpeg', 'image/pjpeg'],
+                'jpeg' => ['image/jpeg', 'image/pjpeg'],
+                'png'  => ['image/png'],
+            ];
+
+            if (
+                !$file->isValid() || $file->hasMoved() ||
+                !isset($permitidos[$extension]) ||
+                !in_array($file->getMimeType(), $permitidos[$extension], true) ||
+                $file->getSize() > 5 * 1024 * 1024
+            ) {
+                return $this->response->setJSON([
+                    'status' => 0,
+                    'Code' => INVALID_REQUEST,
+                    'message' => 'La constancia debe ser PDF, JPG o PNG y pesar máximo 5 MB.'
+                ]);
             }
+
+            $nombreArchivo = 'csf_u' . $userId . '_' . date('YmdHis') . '.' . $extension;
+            $targetDir = ROOTPATH . 'uploads/constancias/';
+            if (!is_dir($targetDir)) {
+                mkdir($targetDir, 0755, true);
+            }
+            $file->move($targetDir, $nombreArchivo);
+            $archivoCSF = $nombreArchivo;
         }
 
         $registroExistente = null;
@@ -831,43 +851,5 @@ class ClientesController extends BaseController
         return $this->response->setJSON($deleted
             ? ['status' => 1, 'Code' => REQUEST_SUCCESS, 'message' => 'Domicilio fiscal eliminado.']
             : ['status' => 0, 'Code' => REQUEST_FAILED, 'message' => 'No se pudo eliminar el domicilio fiscal.']);
-    }
-
-    /**
-     * Utilidad de desarrollo: Inyecta sesión de cliente sin pasar por login
-     */
-    public function dev_simular_sesion($id_user = 329)
-    {
-        if (ENVIRONMENT !== 'development') {
-            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
-        }
-
-        $db = \Config\Database::connect();
-        $usuario = $db->table('t_usuarios')
-            ->where('id_user', $id_user)
-            ->get()
-            ->getFirstRow();
-
-        if (!$usuario) {
-            return "Usuario de prueba no encontrado en la base de datos.";
-        }
-
-        $info = $db->table('t_info_usuarios')
-            ->where('id_user', $id_user)
-            ->get()
-            ->getFirstRow();
-
-        $session = session();
-        $session->regenerate(true);
-        $session->set([
-            'User_ID' => (int)$usuario->id_user,
-            'User'    => $usuario->username,
-            'Nombres' => $info->nombres ?? $usuario->username,
-            'Paterno' => $info->paterno ?? '',
-            'Rol'     => 2,
-            'Nom_Rol' => 'Cliente'
-        ]);
-
-        return redirect()->to(base_url('mi-cuenta'));
     }
 }

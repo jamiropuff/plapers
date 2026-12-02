@@ -8,52 +8,10 @@
 
     const URL_PROCESAR_COMPRA = `${BASE_URL.replace(/\/$/, '')}/carrito/procesar-compra`;
 
-    function leerBorrador() {
-        try {
-            return JSON.parse(localStorage.getItem('checkoutPaso2Draft') || '{}');
-        } catch (error) {
-            console.error('No se pudo leer checkoutPaso2Draft:', error);
-            return {};
-        }
-    }
-
-    function boolEnvio(valor) {
-        return valor === true || valor === 1 || valor === '1' ||
-            String(valor).toLowerCase() === 'true';
-    }
-
-    function mostrarSeleccion(borrador) {
-        const envio = document.getElementById('resumen-tipo-envio');
-        const pago = document.getElementById('resumen-metodo-pago');
-        if (envio) envio.textContent = boolEnvio(borrador.tipo_envio)
-            ? 'Envío a domicilio' : 'Recoger en oficina';
-        if (pago) pago.textContent = String(borrador.metodo_pago || '').toUpperCase() === 'PAYPAL'
-            ? 'PayPal' : 'Depósito bancario';
-    }
-
-    function bloquearEdicionProductos() {
-        document.querySelectorAll('#carrito-desktop .remove-product, #carrito-mobile .remove-product, #carrito-desktop .carrito-cantidad, #carrito-mobile .carrito-cantidad').forEach(el => {
-            el.disabled = true;
-            el.hidden = true;
-        });
-    }
-
-    async function inicializarPaso3() {
-        const borrador = leerBorrador();
-        mostrarSeleccion(borrador);
-
-        // El script compartido se encarga del catálogo, renderizado y previews.
-        if (typeof cargarCatalogoDescuentos === 'function') {
-            await cargarCatalogoDescuentos();
-        }
-        if (typeof aplicarPreciosCarrito === 'function') aplicarPreciosCarrito();
-        if (typeof renderizarCarrito === 'function') renderizarCarrito();
-        if (typeof renderizarPlacasCarrito === 'function') renderizarPlacasCarrito();
-
-        // Fuerza el cálculo del resumen usando la selección persistida del paso 1.
-        if (typeof actualizarResumenPago === 'function') actualizarResumenPago(3);
-        bloquearEdicionProductos();
-
+    // El carrito, sus precios (servidor) y las vistas previas los pinta
+    // visualizarCarrito.js. Aquí solo se configura el botón de compra.
+    // El tipo de envío y el método de pago vienen de la sesión (window.checkoutPaso3).
+    function inicializarPaso3() {
         const boton = document.getElementById('btnProcesarCompra');
         boton?.addEventListener('click', procesarCompra);
     }
@@ -61,7 +19,6 @@
     async function procesarCompra() {
         const boton = document.getElementById('btnProcesarCompra');
         const config = window.checkoutPaso3 || {};
-        const borrador = leerBorrador();
         const productos = typeof cargarCarrito === 'function' ? cargarCarrito() : [];
 
         if (!productos.length) {
@@ -69,13 +26,9 @@
             return;
         }
 
-        if (borrador.tipo_envio !== 'true' && borrador.tipo_envio !== 'false' &&
-            borrador.tipo_envio !== true && borrador.tipo_envio !== false) {
-            await Swal.fire('Tipo de envío', 'No encontramos tu selección. Regresa al primer paso.', 'warning');
-            return;
-        }
-        if (!['PAYPAL', 'DEPOSITO'].includes(String(borrador.metodo_pago || '').toUpperCase())) {
-            await Swal.fire('Método de pago', 'No encontramos tu selección. Regresa al primer paso.', 'warning');
+        if (![1, 2].includes(Number(config.idTipoEnvio)) || ![1, 2].includes(Number(config.idTipoPago))) {
+            await Swal.fire('Faltan datos de tu compra', 'Selecciona tu Tipo de envío y tu Método de pago en el carrito.', 'warning');
+            window.location.href = `${BASE_URL.replace(/\/$/, '')}/carrito`;
             return;
         }
         if (!document.getElementById('autorizacion_compra')?.checked) {
@@ -87,12 +40,8 @@
 
         try {
             const formData = new FormData();
+            // Envío, pago, domicilios y factura los toma el servidor de la sesión.
             formData.set('productos', JSON.stringify(productos));
-            formData.set('id_tipo_envio', String(config.idTipoEnvio));
-            formData.set('id_tipo_pago', String(config.idTipoPago));
-            formData.set('id_direccion', String(config.idDireccion || 0));
-            formData.set('id_facturacion', String(config.idFacturacion || 0));
-            formData.set('requiere_factura', String(config.requiereFactura || 0));
             formData.set('notas_adicionales', document.getElementById('notas_adicionales')?.value || '');
             formData.set('autorizacion_compra', '1');
 
@@ -121,12 +70,30 @@
                 throw new Error(result.Msg || 'El servidor no confirmó el registro de la orden.');
             }
 
+
+            // ==========================================
+            // PAGO PAYPAL
+            // ==========================================
+
+            if (Number(result.tipo_pago) === 1) {
+
+                if (!result.paypal || !result.paypal.approve_url) {
+                    throw new Error('No fue posible iniciar el pago con PayPal.');
+                }
+
+                // No limpiar el carrito todavía: el cobro se confirma al regresar de PayPal.
+                window.location.href = result.paypal.approve_url;
+                return;
+            }
+
+            // ==========================================
+            // DEPÓSITO BANCARIO
+            // ==========================================
+
             if (result.redirect) {
                 window.location.href = result.redirect;
                 return;
             }
-
-            // await Swal.fire('Solicitud recibida', result.Msg || 'El servidor confirmó el procesamiento.', 'success');
 
 
             await Swal.fire({

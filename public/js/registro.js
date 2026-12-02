@@ -55,19 +55,21 @@ const registrarCliente = async (event) => {
                 correo_electronico: correo,
                 password: password,
                 password_confirm: passwordConfirm,
-                acepta_terminos: aceptaTerminos ? 1 : 0
+                acepta_terminos: aceptaTerminos ? 1 : 0,
+                // Conservar el regreso al checkout después de iniciar sesión.
+                redirect: new URLSearchParams(window.location.search).get('redirect') || ''
             }
         });
 
         if (response.status === 1) {
             Swal.fire({
                 icon: 'success',
-                title: '¡Bienvenido a Plapers!',
+                title: '¡Cuenta creada!',
                 text: response.message,
                 showConfirmButton: false,
-                timer: 2000
+                timer: 2500
             }).then(() => {
-                window.location.href = response.redirect || BASE_URL + '/mi-cuenta';
+                window.location.href = response.redirect || BASE_URL + '/login';
             });
         } else {
             mostrarError(response.message || 'Error al procesar el registro.');

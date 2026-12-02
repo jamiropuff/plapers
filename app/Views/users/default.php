@@ -45,7 +45,8 @@
                                     <a href="<?= base_url('login') ?>" class="plap-auth-tab active">
                                         <i class="fa-solid fa-right-to-bracket me-2"></i> Iniciar Sesión
                                     </a>
-                                    <a href="<?= base_url('registro') ?>" class="plap-auth-tab">
+                                    <?php $redirectCheckout = service('request')->getGet('redirect') === 'carrito/paso2'; ?>
+                                    <a href="<?= base_url('registro' . ($redirectCheckout ? '?redirect=carrito/paso2' : '')) ?>" class="plap-auth-tab">
                                         <i class="fa-solid fa-user-plus me-2"></i> Registrarse
                                     </a>
                                 </div>
@@ -56,6 +57,9 @@
                                 </div>
 
                             <div class="form-area login__form">
+                                <?php if (service('request')->getGet('registrado') === '1'): ?>
+                                    <div class="alert alert-success py-2" role="status">Tu cuenta se creó correctamente. Inicia sesión para continuar.</div>
+                                <?php endif; ?>
                                 <div id="error_login" class="text-danger"></div>
                                 <form>
                                     <input type="text" id="uname" name="user" placeholder="Usuario" autocomplete="username" required>

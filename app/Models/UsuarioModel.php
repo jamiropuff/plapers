@@ -73,13 +73,7 @@ class UsuarioModel extends Model
             ->where('id_user', $Id_User)
             ->update(['remember_token' => $token]);
 
-        session()->set([
-            'User'    => $User,
-            'Nombres' => $Nombres,
-            'Rol'     => 2,
-            'Nom_Rol' => 'Usuario'
-        ]);
-
+        // No se abre sesión al registrarse: el cliente debe iniciar sesión.
         $this->db->transComplete();
 
         return [
@@ -378,10 +372,12 @@ class UsuarioModel extends Model
             return false;
         }
 
-        foreach ([
-            [$Id_Direccion, $direccion, 'id_direccion'],
-            [$Id_Facturacion, $fiscal, 'id_facturacion'],
-        ] as [$id, $registro, $primaryKey]) {
+        foreach (
+            [
+                [$Id_Direccion, $direccion, 'id_direccion'],
+                [$Id_Facturacion, $fiscal, 'id_facturacion'],
+            ] as [$id, $registro, $primaryKey]
+        ) {
             if (!is_numeric($id) || (int) $id < 0) {
                 return false;
             }
@@ -497,7 +493,7 @@ class UsuarioModel extends Model
 
         $correo = 'Hola, te confirmamos que ya recibimos tu pedido y para que lo podamos fabricar, '
             . 'necesitas subir tu comprobante de pago, dando click '
-            . '<a href="https://plapers.com.mx/login" target="_blank">aquí</a>. '
+            . '<a href="' . base_url('login') . '" target="_blank">aquí</a>. '
             . 'Te recordamos que nuestra información bancaria es:<br><br>';
 
         // Depósito Bancario
@@ -644,9 +640,50 @@ class UsuarioModel extends Model
         return $Response;
     }
 
+    // public function obtiene_usuario_por_id($Id_User)
+    // {
+    //     $builder = $this->db->table('t_usuarios tu');
+
+    //     $builder->select('
+    //     tu.id_user,
+    //     cr.id_rol,
+    //     cr.nom_rol,
+    //     tiu.nombres,
+    //     tiu.paterno,
+    //     tiu.materno,
+    //     tiu.correo_electronico,
+    //     tu.username,
+    //     tu.active
+    // ');
+
+    //     $builder->join('t_info_usuarios tiu', 'tu.id_user = tiu.id_user');
+    //     $builder->join('cat_roles cr', 'tu.id_rol = cr.id_rol');
+    //     $builder->where('tu.id_user', $Id_User);
+
+    //     $query = $builder->get();
+
+    //     if ($query->getNumRows() === 0) {
+    //         return null;
+    //     }
+
+    //     $row = $query->getRow();
+
+    //     return [
+    //         'Nombres' => $row->nombres,
+    //         'Paterno' => $row->paterno,
+    //         'Materno' => $row->materno,
+    //         'Email'   => $row->correo_electronico,
+    //         'User'    => $row->username,
+    //         'Id_User' => $row->id_user,
+    //         'Id_Rol'  => $row->id_rol,
+    //         'Nom_Rol' => $row->nom_rol,
+    //         'Activo'  => $row->active == 1 ? 'Si' : 'No'
+    //     ];
+    // }
+
     public function obtiene_usuario_por_id($Id_User)
     {
-        $builder = $this->db->table('t_usuarios tu');
+        $builder = $this->db->table('plap_t_usuarios tu');
 
         $builder->select('
         tu.id_user,
@@ -655,16 +692,36 @@ class UsuarioModel extends Model
         tiu.nombres,
         tiu.paterno,
         tiu.materno,
-        tiu.correo_electronico,
+        tu.correo_electronico,
         tu.username,
         tu.active
     ');
 
-        $builder->join('t_info_usuarios tiu', 'tu.id_user = tiu.id_user');
-        $builder->join('cat_roles cr', 'tu.id_rol = cr.id_rol');
-        $builder->where('tu.id_user', $Id_User);
+        $builder->join(
+            'plap_t_info_usuarios tiu',
+            'tu.id_user = tiu.id_user'
+        );
+
+        $builder->join(
+            'plap_cat_roles cr',
+            'tu.id_rol = cr.id_rol'
+        );
+
+        $builder->where('tu.id_user', (int) $Id_User);
 
         $query = $builder->get();
+
+        // Verificar si la consulta falló
+        if ($query === false) {
+
+            log_message(
+                'error',
+                'Error SQL obtiene_usuario_por_id: ' .
+                    print_r($this->db->error(), true)
+            );
+
+            return null;
+        }
 
         if ($query->getNumRows() === 0) {
             return null;

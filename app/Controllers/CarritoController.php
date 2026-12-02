@@ -51,6 +51,246 @@ class CarritoController extends BaseController
         return $this->response->setJSON($response);
     }
 
+    /**
+     * POST carrito/cotizar
+     * Regresa los precios y totales calculados con la misma regla que se cobra.
+     * El tipo de usuario se toma de la sesión (1 si no hay sesión).
+     */
+    public function cotizar()
+    {
+        $session = session();
+
+        $productos = $this->request->getPost('productos');
+        if (is_string($productos)) {
+            $productos = json_decode($productos, true);
+        }
+
+        if (!is_array($productos) || empty($productos)) {
+            return $this->response->setJSON([
+                'Code' => REQUEST_SUCCESS,
+                'precios' => [],
+                'totales' => null
+            ]);
+        }
+
+        $tipoUsuario = $this->tipoUsuarioSesion();
+        $idTipoEnvio = (int) $this->request->getPost('id_tipo_envio');
+
+        try {
+            $cotizacion = $this->catalogosModel->cotizarCarrito($productos, $tipoUsuario, $idTipoEnvio);
+        } catch (\Throwable $e) {
+            return $this->response->setStatusCode(400)->setJSON([
+                'Code' => 400,
+                'Msg' => $e->getMessage()
+            ]);
+        }
+
+        $precios = [];
+        foreach ($cotizacion['detalle'] as $registro) {
+            $precios[$registro['indice']] = [
+                'precio_unitario' => $registro['precio_unitario'],
+                'importe' => $registro['importe'],
+                'tipo_precio' => $registro['tipo_precio'],
+            ];
+        }
+
+        return $this->response->setJSON([
+            'Code' => REQUEST_SUCCESS,
+            'tipo_usuario' => $tipoUsuario,
+            'precios' => $precios,
+            'totales' => [
+                'total_placas' => $cotizacion['total_placas'],
+                'total_productos' => $cotizacion['total_productos'],
+                'subtotal' => $cotizacion['subtotal'],
+                'iva' => $cotizacion['iva'],
+                'envio' => $cotizacion['envio'],
+                'total' => $cotizacion['total'],
+            ]
+        ]);
+    }
+
+    /**
+     * POST carrito/opciones
+     * Sincroniza en sesión el tipo de envío y el método de pago elegidos en el carrito.
+     */
+    public function opciones()
+    {
+        $session = session();
+
+        if (!$session->has('User_ID') || (int) $session->get('Rol') !== 2) {
+            // Sin sesión no hay nada que sincronizar; el paso 2 lo hará después.
+            return $this->response->setJSON(['Code' => REQUEST_SUCCESS, 'sincronizado' => false]);
+        }
+
+        $tipoEnvio = (string) $this->request->getPost('tipo_envio');
+        $metodoPago = strtoupper((string) $this->request->getPost('metodo_pago'));
+
+        $idTipoEnvio = $tipoEnvio === 'true' ? 1 : ($tipoEnvio === 'false' ? 2 : 0);
+        $idTipoPago = $metodoPago === 'PAYPAL' ? 1 : ($metodoPago === 'DEPOSITO' ? 2 : 0);
+
+        if ($idTipoEnvio > 0) {
+            $session->set('Checkout_Id_Tipo_Envio', $idTipoEnvio);
+
+            // Recoger en oficina no lleva domicilio de entrega.
+            if ($idTipoEnvio === 2) {
+                $session->set('Checkout_Id_Direccion', 0);
+            }
+        }
+
+        if ($idTipoPago > 0) {
+            $session->set('Checkout_Id_Tipo_Pago', $idTipoPago);
+        }
+
+        return $this->response->setJSON([
+            'Code' => REQUEST_SUCCESS,
+            'sincronizado' => true,
+            'id_tipo_envio' => (int) $session->get('Checkout_Id_Tipo_Envio'),
+            'id_tipo_pago' => (int) $session->get('Checkout_Id_Tipo_Pago')
+        ]);
+    }
+
+    /** Tipo de usuario de la sesión: 2 con descuento, 1 normal. */
+    private function tipoUsuarioSesion(): int
+    {
+        $tipo = (int) session()->get('Tipo_Usuario');
+        return $tipo === 2 ? 2 : 1;
+    }
+
+    /**
+     * URL pública absoluta para PayPal (return, cancel y notify).
+     * PayPal no sigue redirecciones, por eso se usa PAYPAL_BASE_URL (https, sin barra final)
+     * cuando está definida en .env.
+     */
+    private function urlPaypal(string $ruta): string
+    {
+        $base = trim((string) env('PAYPAL_BASE_URL', ''));
+        if ($base === '') {
+            $base = base_url();
+        }
+
+        return rtrim($base, '/') . '/' . ltrim($ruta, '/');
+    }
+
+    /**
+     * Mueve la constancia temporal del checkout a uploads/constancias/c{id_orden}_{YmdHis}.ext
+     * y la registra en la orden.
+     */
+    private function guardarConstanciaOrden(int $idOrden): void
+    {
+        $session = session();
+        $temporal = basename((string) $session->get('Checkout_Constancia_Tmp'));
+
+        if ($temporal === '') {
+            return;
+        }
+
+        $origen = WRITEPATH . 'uploads/constancias_tmp/' . $temporal;
+
+        if (!is_file($origen)) {
+            $session->remove('Checkout_Constancia_Tmp');
+            return;
+        }
+
+        $extension = strtolower(pathinfo($temporal, PATHINFO_EXTENSION));
+        $destinoDir = ROOTPATH . 'uploads/constancias/';
+
+        if (!is_dir($destinoDir)) {
+            mkdir($destinoDir, 0755, true);
+        }
+
+        $nombre = 'c' . $idOrden . '_' . date('YmdHis') . '.' . $extension;
+
+        if (!rename($origen, $destinoDir . $nombre)) {
+            log_message('error', 'No se pudo mover la constancia de la orden ' . $idOrden);
+            return;
+        }
+
+        \Config\Database::connect()->table('plap_t_orden')
+            ->where('id_orden', $idOrden)
+            ->update([
+                'constancia' => $nombre,
+                'fecha_constancia' => date('Y-m-d H:i:s')
+            ]);
+
+        $session->remove('Checkout_Constancia_Tmp');
+    }
+
+
+    /**
+     * Crea la orden en PayPal (Orders v2) y guarda su id en plap_t_orden.verify_sign.
+     * Regresa ['order_id' => ..., 'approve_url' => ...].
+     */
+    private function crearOrdenPaypal(\App\Libraries\PaypalRest $paypalRest, int $idOrden, array $detalle, float $envio, float $total): array
+    {
+        $moneda = strtoupper(trim((string) env('PAYPAL_CURRENCY', 'MXN')));
+        $formato = static fn ($valor) => number_format((float) $valor, 2, '.', '');
+
+        $items = [];
+        $sumaItems = 0.0;
+
+        foreach ($detalle as $registro) {
+            $producto = $registro['producto'];
+            $precio = round((float) $registro['precio_unitario'], 2);
+            $cantidad = (int) $registro['cantidad'];
+
+            $items[] = [
+                'name'        => mb_substr((string) ($producto['nom_producto'] ?? 'Placa personalizada'), 0, 127),
+                'sku'         => (string) ($producto['id_producto'] ?? ''),
+                'quantity'    => (string) $cantidad,
+                'unit_amount' => ['currency_code' => $moneda, 'value' => $formato($precio)],
+                'category'    => 'PHYSICAL_GOODS',
+            ];
+
+            $sumaItems += $precio * $cantidad;
+        }
+
+        $sumaItems = round($sumaItems, 2);
+
+        $unidad = [
+            'reference_id' => 'PLAPERS-' . $idOrden,
+            'custom_id'    => (string) $idOrden,
+            'description'  => 'Plapers - Pedido #' . $idOrden,
+            'amount'       => ['currency_code' => $moneda, 'value' => $formato($total)],
+        ];
+
+        // El desglose solo se manda si cuadra exacto con el total (PayPal lo exige).
+        if (abs($sumaItems + $envio - $total) < 0.005) {
+            $unidad['amount']['breakdown'] = [
+                'item_total' => ['currency_code' => $moneda, 'value' => $formato($sumaItems)],
+                'shipping'   => ['currency_code' => $moneda, 'value' => $formato($envio)],
+            ];
+            $unidad['items'] = $items;
+        }
+
+        $orden = $paypalRest->crearOrden([
+            'intent'         => 'CAPTURE',
+            'purchase_units' => [$unidad],
+            'payment_source' => [
+                'paypal' => [
+                    'experience_context' => [
+                        'brand_name'          => 'Plapers',
+                        'locale'              => 'es-MX',
+                        'shipping_preference' => 'NO_SHIPPING',
+                        'user_action'         => 'PAY_NOW',
+                        'return_url'          => $this->urlPaypal('carrito/success?id_orden=' . $idOrden),
+                        'cancel_url'          => $this->urlPaypal('carrito/cancel?id_orden=' . $idOrden),
+                    ],
+                ],
+            ],
+        ], 'plapers-orden-' . $idOrden . '-' . bin2hex(random_bytes(4)));
+
+        $approveUrl = \App\Libraries\PaypalRest::urlAprobacion($orden);
+        if ($approveUrl === '') {
+            throw new \RuntimeException('PayPal no regresó la liga de pago.');
+        }
+
+        // verify_sign guarda el id de la orden de PayPal para validar el regreso (token).
+        \Config\Database::connect()->table('plap_t_orden')
+            ->where('id_orden', $idOrden)
+            ->update(['verify_sign' => $orden['id']]);
+
+        return ['order_id' => $orden['id'], 'approve_url' => $approveUrl];
+    }
 
     public function procesarCompra()
     {
@@ -86,22 +326,23 @@ class CarritoController extends BaseController
                 throw new \RuntimeException('Debes autorizar tu compra.');
             }
 
-            // 3. Datos de envío y pago
-            $idTipoEnvio = (int) $this->request->getPost('id_tipo_envio');
-            $idTipoPago = (int) $this->request->getPost('id_tipo_pago');
+            // 3. Datos de envío y pago: se toman de la SESIÓN (paso 2 / carrito),
+            //    no del navegador, para que lo guardado sea lo que el cliente eligió.
+            $idTipoEnvio = (int) $session->get('Checkout_Id_Tipo_Envio');
+            $idTipoPago = (int) $session->get('Checkout_Id_Tipo_Pago');
 
-            $idDireccion = (int) $this->request->getPost('id_direccion');
-            $idFacturacion = (int) $this->request->getPost('id_facturacion');
-            $requiereFactura = (int) $this->request->getPost('requiere_factura');
+            $idDireccion = (int) $session->get('Checkout_Id_Direccion');
+            $idFacturacion = (int) $session->get('Checkout_Id_Facturacion');
+            $requiereFactura = (int) $session->get('Checkout_Requiere_Factura');
 
             $notas = trim((string) $this->request->getPost('notas_adicionales'));
 
             if (!in_array($idTipoEnvio, [1, 2], true)) {
-                throw new \RuntimeException('El tipo de envío no es válido.');
+                throw new \RuntimeException('Selecciona tu tipo de envío en el carrito.');
             }
 
             if (!in_array($idTipoPago, [1, 2], true)) {
-                throw new \RuntimeException('El método de pago no es válido.');
+                throw new \RuntimeException('Selecciona tu método de pago en el carrito.');
             }
 
             if ($idTipoEnvio === 1 && $idDireccion < 1) {
@@ -120,89 +361,30 @@ class CarritoController extends BaseController
                 $idFacturacion = 0;
             }
 
-            // 4. Validar productos y contar TODAS las placas
-            $productosValidados = [];
-            $totalPlacas = 0;
+            // 4-7. Precios reales desde MySQL (misma regla que /carrito/cotizar)
+            $cotizacion = $this->catalogosModel->cotizarCarrito(
+                $productosCarrito,
+                $tipoUsuario,
+                $idTipoEnvio
+            );
 
-            foreach ($productosCarrito as $item) {
-
-                $idProducto = (int) ($item['id_producto'] ?? 0);
-                $cantidad = (int) ($item['cantidad'] ?? 0);
-
-                if ($idProducto < 1 || $cantidad < 1) {
-                    throw new \RuntimeException('Producto o cantidad no válida.');
-                }
-
-                $producto = $this->productoModel->find($idProducto);
-
-                if (!$producto || (int) $producto['activo'] !== 1) {
-                    throw new \RuntimeException(
-                        "El producto {$idProducto} no está disponible."
-                    );
-                }
-
-                $totalPlacas += $cantidad;
-
-                $productosValidados[] = [
-                    'item' => $item,
-                    'producto' => $producto,
-                    'cantidad' => $cantidad
-                ];
-            }
-
-            // 5. Calcular precios reales desde MySQL
-            $detalle = [];
-            $totalProductos = 0;
-
-            foreach ($productosValidados as $registro) {
-
-                $item = $registro['item'];
-                $producto = $registro['producto'];
-                $cantidad = $registro['cantidad'];
-
-                $precio = $this->catalogosModel->obtenerPrecioCheckout(
-                    (int) $producto['id_producto'],
-                    $totalPlacas,
-                    $tipoUsuario
-                );
-
-                $precioUnitario = round(
-                    (float) $precio['precio_unitario'],
-                    2
-                );
-
-                $importe = round($precioUnitario * $cantidad, 2);
-
-                $totalProductos += $importe;
-
-                $detalle[] = [
-                    'item' => $item,
-                    'producto' => $producto,
-                    'cantidad' => $cantidad,
-                    'precio_unitario' => $precioUnitario,
-                    'importe' => $importe
-                ];
-            }
-
-            $totalProductos = round($totalProductos, 2);
-
-            // 6. Calcular IVA incluido en los precios
-            $subtotal = round($totalProductos / 1.16, 2);
-            $iva = round($totalProductos - $subtotal, 2);
-
-            // 7. Calcular envío: $192 por cada bloque de hasta 20 placas
-            $envio = 0;
-
-            if ($idTipoEnvio === 1) {
-                $envio = ceil($totalPlacas / 20) * 192;
-            }
-
-            $total = round($totalProductos + $envio, 2);
+            $detalle = $cotizacion['detalle'];
+            $subtotal = $cotizacion['subtotal'];
+            $iva = $cotizacion['iva'];
+            $envio = $cotizacion['envio'];
+            $total = $cotizacion['total'];
 
             // 8. Obtener el token y preparar registro
             $idEstatusPago = 1;   // Sin pagar
             $idEstatusPedido = 1; // Pendiente
             $idUso = 0;
+
+            // PayPal (API REST): las claves deben existir antes de registrar la orden.
+            $paypalRest = new \App\Libraries\PaypalRest();
+
+            if ($idTipoPago === 1 && !$paypalRest->configurado()) {
+                throw new \RuntimeException('El pago con PayPal no está disponible por el momento.');
+            }
 
             // 9. Iniciar transacción
             $db->transBegin();
@@ -290,6 +472,38 @@ class CarritoController extends BaseController
 
             $db->transCommit();
 
+            // Constancia de situación fiscal (si se adjuntó en el paso 2).
+            if ($requiereFactura === 1) {
+                try {
+                    $this->guardarConstanciaOrden($idOrden);
+                } catch (\Throwable $e) {
+                    log_message('error', 'Error guardando constancia de la orden ' . $idOrden . ': ' . $e->getMessage());
+                }
+            }
+
+
+            // ==========================================
+            // CREAR LA ORDEN EN PAYPAL (API REST)
+            // ==========================================
+
+            $paypal = null;
+
+            if ($idTipoPago === 1) {
+                try {
+                    $paypal = $this->crearOrdenPaypal($paypalRest, $idOrden, $detalle, $envio, $total);
+                } catch (\Throwable $e) {
+                    log_message('error', 'PayPal: orden ' . $idOrden . ': ' . $e->getMessage());
+
+                    // La orden no podrá pagarse: se cancela para no dejarla pendiente.
+                    $db->table('plap_t_orden')
+                        ->where('id_orden', $idOrden)
+                        ->where('id_estatus_pago', 1)
+                        ->update(['id_estatus_pago' => 3, 'fecha_cancelado' => date('Y-m-d H:i:s')]);
+
+                    throw new \RuntimeException('No fue posible conectar con PayPal. Intenta de nuevo en unos minutos.');
+                }
+            }
+
             // 12. Enviar correo de depósito DESPUÉS del commit
             if ($idTipoPago === 2) {
                 try {
@@ -320,6 +534,18 @@ class CarritoController extends BaseController
                 }
             }
 
+            // Depósito: la compra terminó aquí, limpiar la selección del checkout.
+            // (PayPal la limpia al regresar a carrito/success).
+            if ($idTipoPago === 2) {
+                $session->remove([
+                    'Checkout_Id_Direccion',
+                    'Checkout_Id_Facturacion',
+                    'Checkout_Id_Tipo_Envio',
+                    'Checkout_Id_Tipo_Pago',
+                    'Checkout_Requiere_Factura'
+                ]);
+            }
+
             return $this->response->setJSON([
                 'Code' => REQUEST_SUCCESS,
                 'success' => true,
@@ -327,7 +553,8 @@ class CarritoController extends BaseController
                 'Id' => $idOrden,
                 'total' => $total,
                 'tipo_pago' => $idTipoPago,
-                'tipo_envio' => $idTipoEnvio
+                'tipo_envio' => $idTipoEnvio,
+                'paypal' => $paypal
             ]);
         } catch (\Throwable $e) {
 

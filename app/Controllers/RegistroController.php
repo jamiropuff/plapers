@@ -136,23 +136,18 @@ class RegistroController extends BaseController
             ]);
         }
 
-        // Iniciar sesión automáticamente
-        $session = session();
-        $session->regenerate(true);
-        $session->set([
-            'User_ID' => $id_user,
-            'User'    => $username,
-            'Nombres' => $nombres,
-            'Paterno' => $paterno,
-            'Rol'     => 2,
-            'Nom_Rol' => 'Cliente'
-        ]);
+        // No se abre sesión aquí: el acceso es únicamente por login_cliente,
+        // que genera el Token y el Tipo_Usuario que necesita el checkout.
+        $destino = 'login?registrado=1';
+        if ($this->request->getPost('redirect') === 'carrito/paso2') {
+            $destino .= '&redirect=carrito/paso2';
+        }
 
         return $this->response->setJSON([
             'status'   => 1,
             'Code'     => REQUEST_SUCCESS,
-            'message'  => '¡Registro exitoso! Bienvenido a Plapers.',
-            'redirect' => base_url('mi-cuenta')
+            'message'  => 'Tu cuenta se creó correctamente. Inicia sesión para continuar.',
+            'redirect' => base_url($destino)
         ]);
     }
 }

@@ -2,6 +2,10 @@
 <section class="cart-page pt-130 pb-130">
     <div class="container">
 
+        <?php if (session()->getFlashdata('checkout_error')): ?>
+            <div class="alert alert-warning" role="alert"><?= esc(session()->getFlashdata('checkout_error')) ?></div>
+        <?php endif; ?>
+
         <!-- Carrito para escritorio -->
         <div class="shopping-cart radius-10 bor sub-bg d-none d-md-block">
 

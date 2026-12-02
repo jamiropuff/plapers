@@ -86,23 +86,7 @@ $routes->group('', ['filter' => 'authCliente:2'], static function ($routes) {
     // Checkout: Paso 3
     $routes->get('carrito/paso3', 'Cliente::paso3');
     $routes->post('carrito/procesar-compra', 'CarritoController::procesarCompra');
-
-    // Datos del checkout
-    $routes->post('checkout/datos-facturacion', 'UserController::datos_facturacion');
-    $routes->post('checkout/datos-direccion', 'UserController::datos_direccion');
-
-    // Guardar datos nuevos
-    $routes->post('checkout/registrar-direccion', 'UserController::registra_direccion');
-    $routes->post('checkout/registrar-facturacion', 'UserController::registra_facturacion');
-
-    // Registrar la orden
-    $routes->post('checkout/guardar-orden', 'UserController::guarda_orden');
 });
-
-// Entorno de desarrollo: simulación de sesión (nunca disponible en producción)
-if (ENVIRONMENT === 'development') {
-    $routes->get('dev/sesion-cliente/(:num)', 'ClientesController::dev_simular_sesion/$1');
-}
 
 //Secciones
 $routes->get('/web/acerca_de', 'Home::acerca_de');
@@ -115,7 +99,7 @@ $routes->get('/web/contacto', 'Home::contacto');
 $routes->get('/contacto', 'Home::contacto'); // Alias para acceso directo
 
 // Tienda
-$routes->get('placas/tienda', 'Placas::tienda');
+$routes->addRedirect('placas/tienda', 'placas/americana');
 $routes->get('placas/americana', 'Placas::americana');
 $routes->get('placas/europea', 'Placas::europea');
 $routes->get('placas/bicicleta', 'Placas::bicicleta');
@@ -125,12 +109,23 @@ $routes->get('placas/detalle/(:num)', 'Placas::detalle/$1');
 $routes->get('placas/detalles_producto/(:num)', 'Placas::detalleJSON/$1');
 $routes->get('accesorios', 'Placas::accesorios');
 
+// PayPal - Retornos del checkout
+$routes->match(['get', 'post'], 'carrito/success', 'Cliente::paypal_success');
+$routes->get('carrito/cancel', 'Cliente::paypal_cancel');
+
+// PayPal - IPN (solo POST, sin barra final: PayPal no sigue redirecciones)
+$routes->post('carrito/verify', 'Cliente::verify');
+
 
 //Catalogos
 $routes->get('catalogos', 'Catalogos::catalogos');
 
 // Carrito
 $routes->get('carrito', 'CarritoController::carrito');
+// Precios calculados en el servidor (misma regla que se cobra)
+$routes->post('carrito/cotizar', 'CarritoController::cotizar');
+// Guardar en sesión el tipo de envío y método de pago elegidos en el carrito
+$routes->post('carrito/opciones', 'CarritoController::opciones');
 // Datos adicionales (domicilios)
 $routes->get('carrito/continuar', 'Cliente::continuar_compra');
 

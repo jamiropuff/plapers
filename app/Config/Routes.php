@@ -66,6 +66,14 @@ $routes->group('', ['filter' => 'authCliente:2'], static function ($routes) {
     $routes->get('mis-compras', 'ClientesController::mis_compras');
     $routes->get('mis-compras/detalle/(:num)', 'ClientesController::detalle_compra/$1');
 
+    // Detalle del pedido: comprobante, constancia, reseñas
+    $routes->get('compras/productos/(:num)', 'ComprasController::productos/$1');
+    $routes->get('compras/orden/(:num)', 'ComprasController::orden/$1');
+    $routes->post('compras/productos/(:num)/comprobante', 'ComprasController::subirComprobante/$1');
+    $routes->post('compras/productos/(:num)/constancia', 'ComprasController::subirConstancia/$1');
+    $routes->post('compras/productos/(:num)/resena', 'ComprasController::guardarResena/$1');
+    $routes->get('compras/archivo/(:num)/(comprobante|constancia)', 'ComprasController::archivo/$1/$2');
+
     // Mis direcciones
     $routes->get('mis-direcciones', 'ClientesController::mis_direcciones');
     $routes->post('mis-direcciones/guardar', 'ClientesController::guardar_direccion');
@@ -108,6 +116,11 @@ $routes->get('placas/euromini', 'Placas::euromini');
 $routes->get('placas/detalle/(:num)', 'Placas::detalle/$1');
 $routes->get('placas/detalles_producto/(:num)', 'Placas::detalleJSON/$1');
 $routes->get('accesorios', 'Placas::accesorios');
+
+// Placas especiales (imagen del cliente + texto)
+$routes->get('placas/especial', 'Placas::especial');
+$routes->post('placas/especial/imagen', 'Placas::subirImagenEspecial');
+$routes->get('placas/especial/imagen/(:segment)', 'Placas::imagenEspecial/$1');
 
 // PayPal - Retornos del checkout
 $routes->match(['get', 'post'], 'carrito/success', 'Cliente::paypal_success');

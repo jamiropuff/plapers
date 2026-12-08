@@ -15,6 +15,10 @@
             </div>
         </div>
 
+        <?php if (session()->getFlashdata('error')): ?>
+            <div class="alert alert-danger"><?= esc(session()->getFlashdata('error')) ?></div>
+        <?php endif; ?>
+
         <div class="row g-4">
             <!-- Columna Navegación -->
             <div class="col-lg-4 col-xl-3">
@@ -52,7 +56,8 @@
                                             <th>Estatus Pedido</th>
                                             <th>Estatus Pago</th>
                                             <th>Total</th>
-                                            <th class="text-end pe-4">Acción</th>
+                                            <th class="text-center">Ver pedido<br>Subir comprobante de pago<br>Subir constancia de situación fiscal</th>
+                                            <th class="text-center">Ver Ficha de Pago</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -74,11 +79,16 @@
                                                         <span class="badge bg-warning text-dark">Pendiente</span>
                                                     <?php endif; ?>
                                                 </td>
-                                                <td class="fw-bold">$<?= number_format((float)($orden->total ?? 0), 2) ?> MXN</td>
-                                                <td class="text-end pe-4">
-                                                    <button class="btn btn-sm btn-outline-primary" onclick="verDetalleCompra(<?= esc($orden->id_orden) ?>)">
-                                                        <i class="fa-solid fa-eye me-1"></i> Detalle
-                                                    </button>
+                                                <td class="fw-bold"><?= (float)($orden->total ?? 0) > 0 ? '$' . number_format((float) $orden->total, 2) . ' MXN' : '<span class="especial-precio">Por cotizar</span>' ?></td>
+                                                <td class="text-center">
+                                                    <a href="<?= base_url('compras/productos/' . (int) $orden->id_orden) ?>" class="btn btn-sm btn-outline-light">
+                                                        <i class="fa-solid fa-file-arrow-up me-1"></i> Ver pedido
+                                                    </a>
+                                                </td>
+                                                <td class="text-center">
+                                                    <a href="<?= base_url('compras/orden/' . (int) $orden->id_orden) ?>" class="btn btn-sm btn-outline-light">
+                                                        <i class="fa-solid fa-file-invoice-dollar me-1"></i> Ficha de pago
+                                                    </a>
                                                 </td>
                                             </tr>
                                         <?php endforeach; ?>
@@ -92,29 +102,5 @@
         </div>
     </div>
 </main>
-
-<!-- Modal Detalle de Compra -->
-<div class="modal fade" id="modalDetalleCompra" tabindex="-1" aria-labelledby="modalDetalleLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
-        <div class="modal-content bg-dark text-white border-secondary">
-            <div class="modal-header border-secondary">
-                <h5 class="modal-title" id="modalDetalleLabel">
-                    <i class="fa-solid fa-receipt text-primary me-2"></i> Detalle de la Orden <span id="modalFolioOrden"></span>
-                </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body p-4" id="modalDetalleContenido">
-                <div class="text-center py-4">
-                    <div class="spinner-border text-primary" role="status">
-                        <span class="visually-hidden">Cargando...</span>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer border-secondary">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
-            </div>
-        </div>
-    </div>
-</div>
 
 <script src="<?= base_url('js/cliente.js') ?>"></script>

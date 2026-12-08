@@ -82,6 +82,13 @@
                 }
 
                 // No limpiar el carrito todavía: el cobro se confirma al regresar de PayPal.
+                // Las placas especiales ya quedaron registradas en su propia orden.
+                if (result.orden_especial) {
+                    const restantes = JSON.parse(localStorage.getItem('Carrito') || '[]')
+                        .filter(item => !item.imagen_personalizada);
+                    localStorage.setItem('Carrito', JSON.stringify(restantes));
+                }
+
                 window.location.href = result.paypal.approve_url;
                 return;
             }
@@ -96,9 +103,20 @@
             }
 
 
+            let titulo = '¡Compra realizada!';
+            let mensaje = result.Msg || 'Tu pedido se registró correctamente.';
+
+            if (result.solo_especiales) {
+                titulo = '¡Solicitud enviada!';
+                mensaje = `Recibimos tu diseño (pedido #${result.orden_especial}). Te enviaremos por correo el costo de tus placas especiales; también lo verás en Mis Compras.`;
+            } else if (result.orden_especial) {
+                mensaje = `Tu pedido #${result.Id} se registró y te enviamos los datos bancarios por correo. ` +
+                    `Tus placas especiales quedaron en el pedido #${result.orden_especial}; te enviaremos su costo por correo.`;
+            }
+
             await Swal.fire({
-                title: '¡Compra realizada!',
-                text: result.Msg || 'Tu pedido se registró correctamente.',
+                title: titulo,
+                text: mensaje,
                 icon: 'success',
                 confirmButtonText: 'Ver mis compras',
                 allowOutsideClick: false,

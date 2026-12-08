@@ -127,6 +127,14 @@ function agregarProductoCarrito(producto, cantidad) {
             return false;
         }
 
+        // Cada placa especial lleva su propia imagen: no se acumulan.
+        if (
+            String(actual.imagen_personalizada ?? '') !==
+            String(nuevo.imagen_personalizada ?? '')
+        ) {
+            return false;
+        }
+
         if (!actual.personalizacion && !nuevo.personalizacion) {
             return true;
         }

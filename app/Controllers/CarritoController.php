@@ -292,6 +292,106 @@ class CarritoController extends BaseController
         return ['order_id' => $orden['id'], 'approve_url' => $approveUrl];
     }
 
+    /** Registra la orden (plap_t_orden) y regresa su id. */
+    private function registrarOrden(string $token, int $idTipoPago, int $idEstatusPago, int $idTipoEnvio, int $idEstatusPedido, float $subtotal, float $iva, float $envio, float $total, int $idDireccion, int $idFacturacion, string $notas, int $idUso): int
+    {
+        $respuesta = $this->usuarioModel->registra_orden(
+            $token, $idTipoPago, $idEstatusPago, $idTipoEnvio, $idEstatusPedido,
+            $subtotal, $iva, $envio, $total,
+            $idDireccion, $idFacturacion, $notas, $idUso
+        );
+
+        if (!isset($respuesta['Code']) || (int) $respuesta['Code'] !== REQUEST_SUCCESS) {
+            throw new \RuntimeException($respuesta['Msg'] ?? 'No se pudo registrar la orden.');
+        }
+
+        $idOrden = (int) $respuesta['Id'];
+
+        if ($idOrden < 1) {
+            throw new \RuntimeException('No se obtuvo el identificador de la orden.');
+        }
+
+        return $idOrden;
+    }
+
+    /** Registra los renglones (plap_t_orden_producto) de una orden. */
+    private function registrarRenglones(string $token, int $idOrden, array $detalle): void
+    {
+        foreach ($detalle as $registro) {
+            $item = $registro['item'];
+            $producto = $registro['producto'];
+            $personalizacion = $item['personalizacion'] ?? [];
+
+            $linea1 = $personalizacion['linea1'] ?? [];
+            $linea2 = $personalizacion['linea2'] ?? [];
+            $linea3 = $personalizacion['linea3'] ?? [];
+
+            $respuesta = $this->usuarioModel->registra_producto(
+                $token,
+                $idOrden,
+                (int) $producto['id_producto'],
+                $registro['nom_categoria'] ?? ($item['nom_categoria'] ?? ''),
+                $registro['nom_producto'] ?? ($producto['nom_producto'] ?? ($item['nom_producto'] ?? '')),
+                $personalizacion['posicion'] ?? 0,
+                $linea1['texto'] ?? '',
+                (int) ($linea1['fuente'] ?? 0),
+                (int) ($linea1['caracteres'] ?? 0),
+                $linea2['texto'] ?? '',
+                (int) ($linea2['fuente'] ?? 0),
+                (int) ($linea2['caracteres'] ?? 0),
+                $linea3['texto'] ?? '',
+                (int) ($linea3['fuente'] ?? 0),
+                (int) ($linea3['caracteres'] ?? 0),
+                (int) ($personalizacion['color'] ?? 0),
+                (int) ($personalizacion['acabado'] ?? 0),
+                $item['foto'] ?? '',
+                $registro['cantidad'],
+                $registro['precio_unitario'],
+                $registro['importe'],
+                $item['imagen_personalizada'] ?? null
+            );
+
+            if (!isset($respuesta['Code']) || (int) $respuesta['Code'] !== REQUEST_SUCCESS) {
+                throw new \RuntimeException($respuesta['Msg'] ?? 'No se pudo registrar un producto.');
+            }
+        }
+    }
+
+    /** Renglones de placas especiales: producto modelo (americana blanca), precio por cotizar. */
+    private function detalleEspeciales(array $items): array
+    {
+        $producto = \Config\Database::connect()->table('plap_cat_productos')
+            ->where('id_producto', \App\Controllers\Placas::ID_PRODUCTO_ESPECIAL)
+            ->get()
+            ->getRowArray();
+
+        if (!$producto) {
+            throw new \RuntimeException('El producto modelo de las placas especiales no existe.');
+        }
+
+        $detalle = [];
+
+        foreach ($items as $item) {
+            $cantidad = (int) ($item['cantidad'] ?? 0);
+
+            if ($cantidad < 1) {
+                throw new \RuntimeException('Cantidad no válida en una placa especial.');
+            }
+
+            $detalle[] = [
+                'item' => $item,
+                'producto' => $producto,
+                'cantidad' => $cantidad,
+                'precio_unitario' => 0,
+                'importe' => 0,
+                'nom_categoria' => 'Placa especial',
+                'nom_producto' => 'PLACA ESPECIAL',
+            ];
+        }
+
+        return $detalle;
+    }
+
     public function procesarCompra()
     {
         $db = \Config\Database::connect();
@@ -361,18 +461,56 @@ class CarritoController extends BaseController
                 $idFacturacion = 0;
             }
 
-            // 4-7. Precios reales desde MySQL (misma regla que /carrito/cotizar)
-            $cotizacion = $this->catalogosModel->cotizarCarrito(
-                $productosCarrito,
-                $tipoUsuario,
-                $idTipoEnvio
-            );
+            // 4. Separar placas normales (se cobran) y especiales (precio por cotizar).
+            $productosNormales = [];
+            $productosEspeciales = [];
 
-            $detalle = $cotizacion['detalle'];
-            $subtotal = $cotizacion['subtotal'];
-            $iva = $cotizacion['iva'];
-            $envio = $cotizacion['envio'];
-            $total = $cotizacion['total'];
+            foreach ($productosCarrito as $item) {
+                $imagen = trim((string) ($item['imagen_personalizada'] ?? ''));
+
+                if ($imagen === '') {
+                    $productosNormales[] = $item;
+                    continue;
+                }
+
+                if (
+                    !preg_match(\App\Controllers\Placas::ESPECIAL_PATRON, $imagen) ||
+                    !is_file(ROOTPATH . 'uploads/especiales/' . $imagen)
+                ) {
+                    throw new \RuntimeException('No se encontró la imagen de una placa especial. Elimínala del carrito y vuelve a crearla.');
+                }
+
+                $item['imagen_personalizada'] = $imagen;
+                $productosEspeciales[] = $item;
+            }
+
+            $hayNormales = !empty($productosNormales);
+            $hayEspeciales = !empty($productosEspeciales);
+
+            // Carrito solo con especiales: no hay cobro en línea, siempre depósito.
+            if (!$hayNormales) {
+                $idTipoPago = 2;
+            }
+
+            // 5-7. Precios reales desde MySQL (misma regla que /carrito/cotizar)
+            $detalle = [];
+            $subtotal = $iva = $envio = $total = 0.0;
+
+            if ($hayNormales) {
+                $cotizacion = $this->catalogosModel->cotizarCarrito(
+                    $productosNormales,
+                    $tipoUsuario,
+                    $idTipoEnvio
+                );
+
+                $detalle = $cotizacion['detalle'];
+                $subtotal = $cotizacion['subtotal'];
+                $iva = $cotizacion['iva'];
+                $envio = $cotizacion['envio'];
+                $total = $cotizacion['total'];
+            }
+
+            $detalleEspecial = $hayEspeciales ? $this->detalleEspeciales($productosEspeciales) : [];
 
             // 8. Obtener el token y preparar registro
             $idEstatusPago = 1;   // Sin pagar
@@ -389,80 +527,26 @@ class CarritoController extends BaseController
             // 9. Iniciar transacción
             $db->transBegin();
 
-            $respuestaOrden = $this->usuarioModel->registra_orden(
-                $token,
-                $idTipoPago,
-                $idEstatusPago,
-                $idTipoEnvio,
-                $idEstatusPedido,
-                $subtotal,
-                $iva,
-                $envio,
-                $total,
-                $idDireccion,
-                $idFacturacion,
-                $notas,
-                $idUso
-            );
+            $idOrden = 0;
+            $idOrdenEspecial = 0;
 
-            if (
-                !isset($respuestaOrden['Code']) ||
-                (int) $respuestaOrden['Code'] !== REQUEST_SUCCESS
-            ) {
-                throw new \RuntimeException(
-                    $respuestaOrden['Msg'] ?? 'No se pudo registrar la orden.'
+            if ($hayNormales) {
+                $idOrden = $this->registrarOrden(
+                    $token, $idTipoPago, $idEstatusPago, $idTipoEnvio, $idEstatusPedido,
+                    $subtotal, $iva, $envio, $total,
+                    $idDireccion, $idFacturacion, $notas, $idUso
                 );
+                $this->registrarRenglones($token, $idOrden, $detalle);
             }
 
-            $idOrden = (int) $respuestaOrden['Id'];
-
-            if ($idOrden < 1) {
-                throw new \RuntimeException('No se obtuvo el identificador de la orden.');
-            }
-
-            // 10. Registrar todos los productos personalizados
-            foreach ($detalle as $registro) {
-
-                $item = $registro['item'];
-                $producto = $registro['producto'];
-                $personalizacion = $item['personalizacion'] ?? [];
-
-                $linea1 = $personalizacion['linea1'] ?? [];
-                $linea2 = $personalizacion['linea2'] ?? [];
-                $linea3 = $personalizacion['linea3'] ?? [];
-
-                $respuestaProducto = $this->usuarioModel->registra_producto(
-                    $token,
-                    $idOrden,
-                    (int) $producto['id_producto'],
-                    $item['nom_categoria'] ?? '',
-                    $producto['nom_producto'] ?? ($item['nom_producto'] ?? ''),
-                    $personalizacion['posicion'] ?? 0,
-                    $linea1['texto'] ?? '',
-                    (int) ($linea1['fuente'] ?? 0),
-                    (int) ($linea1['caracteres'] ?? 0),
-                    $linea2['texto'] ?? '',
-                    (int) ($linea2['fuente'] ?? 0),
-                    (int) ($linea2['caracteres'] ?? 0),
-                    $linea3['texto'] ?? '',
-                    (int) ($linea3['fuente'] ?? 0),
-                    (int) ($linea3['caracteres'] ?? 0),
-                    (int) ($personalizacion['color'] ?? 0),
-                    (int) ($personalizacion['acabado'] ?? 0),
-                    $item['foto'] ?? '',
-                    $registro['cantidad'],
-                    $registro['precio_unitario'],
-                    $registro['importe']
+            // Orden de placas especiales: depósito, importes en 0 (por cotizar).
+            if ($hayEspeciales) {
+                $idOrdenEspecial = $this->registrarOrden(
+                    $token, 2, $idEstatusPago, $idTipoEnvio, $idEstatusPedido,
+                    0, 0, 0, 0,
+                    $idDireccion, $idFacturacion, $notas, $idUso
                 );
-
-                if (
-                    !isset($respuestaProducto['Code']) ||
-                    (int) $respuestaProducto['Code'] !== REQUEST_SUCCESS
-                ) {
-                    throw new \RuntimeException(
-                        $respuestaProducto['Msg'] ?? 'No se pudo registrar un producto.'
-                    );
-                }
+                $this->registrarRenglones($token, $idOrdenEspecial, $detalleEspecial);
             }
 
             // 11. Verificar y confirmar transacción
@@ -472,12 +556,29 @@ class CarritoController extends BaseController
 
             $db->transCommit();
 
+            $idOrdenPrincipal = $idOrden ?: $idOrdenEspecial;
+
             // Constancia de situación fiscal (si se adjuntó en el paso 2).
             if ($requiereFactura === 1) {
                 try {
-                    $this->guardarConstanciaOrden($idOrden);
+                    $this->guardarConstanciaOrden($idOrdenPrincipal);
+
+                    // Orden mixta: la orden especial usa la misma constancia.
+                    if ($idOrden && $idOrdenEspecial) {
+                        $constancia = $db->table('plap_t_orden')
+                            ->select('constancia, fecha_constancia')
+                            ->where('id_orden', $idOrden)
+                            ->get()
+                            ->getRowArray();
+
+                        if (!empty($constancia['constancia'])) {
+                            $db->table('plap_t_orden')
+                                ->where('id_orden', $idOrdenEspecial)
+                                ->update($constancia);
+                        }
+                    }
                 } catch (\Throwable $e) {
-                    log_message('error', 'Error guardando constancia de la orden ' . $idOrden . ': ' . $e->getMessage());
+                    log_message('error', 'Error guardando constancia de la orden ' . $idOrdenPrincipal . ': ' . $e->getMessage());
                 }
             }
 
@@ -488,7 +589,7 @@ class CarritoController extends BaseController
 
             $paypal = null;
 
-            if ($idTipoPago === 1) {
+            if ($hayNormales && $idTipoPago === 1) {
                 try {
                     $paypal = $this->crearOrdenPaypal($paypalRest, $idOrden, $detalle, $envio, $total);
                 } catch (\Throwable $e) {
@@ -500,12 +601,17 @@ class CarritoController extends BaseController
                         ->where('id_estatus_pago', 1)
                         ->update(['id_estatus_pago' => 3, 'fecha_cancelado' => date('Y-m-d H:i:s')]);
 
-                    throw new \RuntimeException('No fue posible conectar con PayPal. Intenta de nuevo en unos minutos.');
+                    $msg = 'No fue posible conectar con PayPal. Intenta de nuevo en unos minutos.';
+                    if ($idOrdenEspecial) {
+                        $msg .= ' Tu solicitud de placas especiales sí se registró (pedido #' . $idOrdenEspecial . ').';
+                    }
+
+                    throw new \RuntimeException($msg);
                 }
             }
 
             // 12. Enviar correo de depósito DESPUÉS del commit
-            if ($idTipoPago === 2) {
+            if ($hayNormales && $idTipoPago === 2) {
                 try {
                     $datosOrden = [
                         'id_user' => $idUsuario,
@@ -523,20 +629,35 @@ class CarritoController extends BaseController
                         'observaciones_usuario' => $notas
                     ];
 
-                    $this->usuarioModel->envia_correo_orden(
+                    $correo = $this->usuarioModel->envia_correo_orden(
                         $idUsuario,
                         $idOrden,
                         $idTipoPago,
                         $datosOrden
                     );
+
+                    if ((int) ($correo['Status'] ?? 0) !== 1) {
+                        log_message('error', 'No se envió el correo con datos bancarios de la orden ' . $idOrden);
+                    }
                 } catch (\Throwable $e) {
                     log_message('error', 'Error enviando correo de orden ' . $idOrden . ': ' . $e->getMessage());
                 }
             }
 
-            // Depósito: la compra terminó aquí, limpiar la selección del checkout.
+            // Correo de solicitud de placas especiales (precio por cotizar).
+            if ($idOrdenEspecial) {
+                try {
+                    if (!$this->usuarioModel->envia_correo_especiales($idUsuario, $idOrdenEspecial)) {
+                        log_message('error', 'No se envió el correo de placas especiales de la orden ' . $idOrdenEspecial);
+                    }
+                } catch (\Throwable $e) {
+                    log_message('error', 'Error enviando correo de especiales ' . $idOrdenEspecial . ': ' . $e->getMessage());
+                }
+            }
+
+            // Sin PayPal pendiente, la compra terminó aquí: limpiar la selección del checkout.
             // (PayPal la limpia al regresar a carrito/success).
-            if ($idTipoPago === 2) {
+            if ($paypal === null) {
                 $session->remove([
                     'Checkout_Id_Direccion',
                     'Checkout_Id_Facturacion',
@@ -550,7 +671,9 @@ class CarritoController extends BaseController
                 'Code' => REQUEST_SUCCESS,
                 'success' => true,
                 'Msg' => 'La orden y sus productos se registraron correctamente.',
-                'Id' => $idOrden,
+                'Id' => $idOrdenPrincipal,
+                'orden_especial' => $idOrdenEspecial ?: null,
+                'solo_especiales' => !$hayNormales,
                 'total' => $total,
                 'tipo_pago' => $idTipoPago,
                 'tipo_envio' => $idTipoEnvio,

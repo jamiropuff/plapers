@@ -46,6 +46,16 @@ $urlUsuario = $esClienteAutenticado
                                     Bicicleta
                                 </a>
                             </li>
+                            <li class="subtwohober">
+                                <a href="<?= base_url('placas/especial') ?>">
+                                    Especiales
+                                </a>
+                            </li>
+                            <li class="subtwohober">
+                                <a href="<?= base_url('accesorios') ?>">
+                                    Accesorios
+                                </a>
+                            </li>
                         </ul>
                     </li>
                     <li>
@@ -126,6 +136,11 @@ $urlUsuario = $esClienteAutenticado
                         <li class="subtwohober">
                             <a href="<?= base_url('placas/bicicleta') ?>">
                                 Placa Bicicleta
+                            </a>
+                        </li>
+                        <li class="subtwohober">
+                            <a href="<?= base_url('placas/especial') ?>">
+                                Placa especial
                             </a>
                         </li>
                         <li class="subtwohober">

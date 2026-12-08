@@ -27,10 +27,12 @@ const loginCliente = (page = "") => {
 
                 // Solo permitimos destinos internos expresamente autorizados.
                 const destinosPermitidos = [
-                    'carrito/paso2'
+                    'carrito/paso2',
+                    'mis-compras'
                 ];
+                const esPedido = /^compras\/(productos|orden)\/\d+$/.test(destino || '');
 
-                if (destinosPermitidos.includes(destino)) {
+                if (destinosPermitidos.includes(destino) || esPedido) {
                     window.location.href = `${BASE_URL}/${destino}`;
                 } else {
                     window.location.href = `${BASE_URL}/cliente`;

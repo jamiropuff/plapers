@@ -1,6 +1,4 @@
-    <style>
-
-    </style>
+<?php $Especial = !empty($Especial); ?>
 
     <div id="app">
         <div class="shop-section mb-80">
@@ -13,6 +11,26 @@
                                 <!-- ===== COLUMNA IZQUIERDA: PLACA ===== -->
                                 <div class="col-md-5 col-sm-5 col-xs-12" style="position: relative;">
                                     <div class="placa-sticky">
+                                        <?php if ($Especial): ?>
+                                            <!-- Editor de la imagen de la placa especial -->
+                                            <div class="editor-especial">
+                                                <div class="editor-especial__placa">
+                                                    <img class="editor-especial__base" src="<?= base_url('fotos/3/AME_3.png') ?>" alt="Placa americana blanca">
+                                                    <div class="editor-especial__visor" id="editorEspecialVisor">
+                                                        <img id="editorEspecialImagen" alt="" hidden>
+                                                        <div class="editor-especial__vacio" id="editorEspecialVacio">Selecciona una imagen para tu placa</div>
+                                                    </div>
+                                                </div>
+                                                <input type="file" id="editorEspecialArchivo" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden>
+                                                <div class="editor-especial__botones">
+                                                    <button type="button" class="btn btn-warning" id="btnEspecialArchivo">Seleccionar archivo</button>
+                                                    <button type="button" class="btn btn-info" id="btnEspecialZoomMas">Zoom +</button>
+                                                    <button type="button" class="btn btn-info" id="btnEspecialZoomMenos">Zoom -</button>
+                                                    <button type="button" class="btn btn-primary" id="btnEspecialGenerar">Generar imagen final</button>
+                                                </div>
+                                                <div class="editor-especial__estado" id="editorEspecialEstado">Arrastra la imagen para encuadrarla; usa la rueda del mouse o los botones para el zoom.</div>
+                                            </div>
+                                        <?php endif; ?>
                                         <div class="row" id="placa" style="--bs-gutter-x:0rem; --bs-gutter-y:0rem;">
                                             <div id="textoL1" class="linea-1 ff-tipo-0 posicion-1 personaliza-7 letra-color-1" style="text-transform: uppercase;">Linea 1</div>
                                             <div id="textoL2" class="linea-2 ff-tipo-0 posicion-1 personaliza-7 letra-color-1" style="display:none;">Linea 2</div>
@@ -20,6 +38,10 @@
 
                                             <div class="imgs-zoom-area" style="position: relative; top:0; left:0;">
                                                 <img class="placa--img" id="zoom_03" src="" data-zoom-image="" alt="" style="position: relative; top:0; left:0;" />
+                                                <?php if ($Especial): ?>
+                                                    <img id="fondoEspecial" class="placa-especial-fondo" alt="" hidden>
+                                                    <div id="barrenosEspecial" class="placa-especial-barrenos" hidden><span></span><span></span><span></span><span></span></div>
+                                                <?php endif; ?>
                                                 <img id="acabadoCordonSC2" style="position: absolute; top:0; left:0; display:none;" src="" />
                                                 <img id="acabadoCharolaSC3" style="position: absolute; top:0; left:0; display:none;" src="" />
                                                 <img id="acabadoCharolaSC4" style="position: absolute; top:0; left:0; display:none;" src="" />
@@ -39,6 +61,9 @@
                                             <h2 class="text-white-1 font-700" id="nombreProducto">Cargando...</h2>
                                             <h6 class="brand-name-2" id="claveProducto">-</h6>
                                             <img id="cintilloPromo" src="" class="new-detail" style="display:none;" />
+                                            <?php if ($Especial): ?>
+                                                <p class="especial-precio mt-2 mb-0">Precio por cotizar: el personal de PLAPERS revisará tu diseño y te enviará el costo por correo; también lo verás en Mis Compras.</p>
+                                            <?php endif; ?>
                                         </div>
 
                                         <h6 class="widget-title border-left mb-2">Posición:</h6>
@@ -101,7 +126,7 @@
                                         </div>
 
                                         <div class="col-md-12 mt-2">
-                                            <button type="button" class="btn btn-primary" onclick="agregarACarrito()">Agregar al carrito</button>
+                                            <button type="button" class="btn btn-primary" id="btnAgregarCarrito" onclick="agregarACarrito()">Agregar al carrito</button>
                                         </div>
 
 
@@ -223,6 +248,9 @@
         // ============================================================
         //  CONFIGURACIÓN
         // ============================================================
+        var ESPECIAL = <?= $Especial ? 'true' : 'false' ?>;
+        var ID_PRODUCTO_ESPECIAL = <?= \App\Controllers\Placas::ID_PRODUCTO_ESPECIAL ?>;
+
         var CONFIG = {
             API_URL: '<?= base_url('/') ?>', // CAMBIAR
             DIR_PUBLIC: '<?= base_url('/') ?>',
@@ -287,7 +315,7 @@
         //  FUNCIONES AUXILIARES
         // ============================================================
         function getUrlParams() {
-            console.log('getUrlParams');
+            if (ESPECIAL) return String(ID_PRODUCTO_ESPECIAL);
             var path = window.location.pathname;
             var parts = path.split('/detalle/');
             return parts.length > 1 ? parts[1] : null;
@@ -800,7 +828,7 @@
             state.abreviaCat = getAbreviaCat(p.id_categoria);
             state.categoriaClase = getCategoriaClase(p.id_categoria);
 
-            document.getElementById('nombreProducto').textContent = p.nom_producto || '';
+            document.getElementById('nombreProducto').textContent = ESPECIAL ? 'PLACA ESPECIAL' : (p.nom_producto || '');
             document.getElementById('claveProducto').textContent = p.clave || '';
 
             var promo = document.getElementById('cintilloPromo');
@@ -916,8 +944,60 @@
             }
         }
 
+        /** Sube el recorte final y regresa {nombre, url}. */
+        function subirImagenEspecial() {
+            var datos = new FormData();
+            datos.append('imagen', window.EditorEspecial.blob(), 'placa.png');
+
+            return fetch(CONFIG.API_URL.replace(/\/+$/, '') + '/placas/especial/imagen', {
+                method: 'POST',
+                body: datos,
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            }).then(function (r) {
+                return r.json().then(function (json) {
+                    if (!r.ok || !json.ok) throw new Error(json.msg || 'No se pudo subir la imagen.');
+                    return json;
+                });
+            });
+        }
+
         function agregarACarrito() {
-            console.log('agregarACarrito');
+            if (!ESPECIAL) {
+                return agregarProductoNormal(null);
+            }
+
+            if (!window.EditorEspecial || !window.EditorEspecial.lista()) {
+                alertaEspecial('Genera tu imagen', 'Presiona "Generar imagen final" antes de agregar al carrito.');
+                return;
+            }
+
+            var boton = document.getElementById('btnAgregarCarrito');
+            var textoBoton = boton.innerHTML;
+            boton.disabled = true;
+            boton.innerHTML = 'Subiendo imagen...';
+
+            subirImagenEspecial()
+                .then(function (imagen) {
+                    agregarProductoNormal(imagen);
+                })
+                .catch(function (error) {
+                    alertaEspecial('No se pudo agregar', error.message);
+                })
+                .finally(function () {
+                    boton.innerHTML = textoBoton;
+                    boton.disabled = !window.EditorEspecial.lista();
+                });
+        }
+
+        function alertaEspecial(titulo, texto) {
+            if (window.Swal) {
+                Swal.fire({ title: titulo, text: texto, icon: 'warning', confirmButtonColor: '#ef393e' });
+            } else {
+                alert(titulo + '\n' + texto);
+            }
+        }
+
+        function agregarProductoNormal(imagenEspecial) {
 
             // Obtener las clases completas de cada línea desde el DOM
             var linea1Element = document.getElementById('textoL1');
@@ -982,7 +1062,14 @@
                 foto: fotoURL || ''
             };
 
-            console.log('Agregando al carrito:', producto);
+            if (imagenEspecial) {
+                producto.especial = true;
+                producto.nom_producto = 'Placa especial';
+                producto.precio_unitario = '0';
+                producto.precio = 0;
+                producto.imagen_personalizada = imagenEspecial.nombre;
+                producto.imagen_url = imagenEspecial.url;
+            }
 
             // Guardar en localStorage (array de productos)
             agregarProductoCarrito(producto, cantidad);
@@ -1119,6 +1206,10 @@
         window.checaRegex = checaRegex;
         window.cargarProducto = cargarProducto;
     </script>
+
+    <?php if ($Especial): ?>
+        <script src="<?= base_url('js/placas/editorEspecial.js') ?>"></script>
+    <?php endif; ?>
 
     <script>
 (function () {

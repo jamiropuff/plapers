@@ -909,7 +909,8 @@ $valor = static fn($obj, $key) => (string)($obj->{$key} ?? '');
       const carritoBackend = productos.map(producto => ({
         id_producto: producto.id_producto,
         cantidad: producto.cantidad,
-        personalizacion: producto.personalizacion
+        personalizacion: producto.personalizacion,
+        imagen_personalizada: producto.imagen_personalizada || null
       }));
 
       document.getElementById('productos_checkout').value =

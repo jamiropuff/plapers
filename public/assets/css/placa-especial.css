@@ -1,0 +1,110 @@
+/* =========================================================
+   Placas especiales: editor de imagen y máscara de la placa.
+   Medidas tomadas de fotos/3/AME_3.png (1787 x 902):
+   esquinas ~5% del ancho, barrenos ovalados de 115 x 20 px.
+   ========================================================= */
+
+/* Capa con la imagen del cliente recortada con la forma de la placa */
+.placa-especial-fondo {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 5% / 10%;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+/* Barrenos ovalados encima de la imagen */
+.placa-especial-barrenos {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.placa-especial-barrenos span {
+    position: absolute;
+    width: 6.5%;
+    height: 2.3%;
+    background: #3a3a3a;
+    border-radius: 999px;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .6);
+}
+
+.placa-especial-barrenos span:nth-child(1) { left: 17%;   top: 7.3%; }
+.placa-especial-barrenos span:nth-child(2) { left: 76.4%; top: 7.3%; }
+.placa-especial-barrenos span:nth-child(3) { left: 17%;   top: 88.7%; }
+.placa-especial-barrenos span:nth-child(4) { left: 76.4%; top: 88.7%; }
+
+/* Orden de capas: placa blanca > imagen > barrenos > acabado (DOM) > texto (z-index 3). */
+
+/* ---------------- Editor ---------------- */
+.editor-especial { margin-bottom: 28px; }
+
+.editor-especial__placa {
+    position: relative;
+    width: 100%;
+    max-width: 570px;
+    aspect-ratio: 52 / 11;
+    user-select: none;
+    height: 284px;
+}
+
+.editor-especial__base {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.editor-especial__visor {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 5% / 10%;
+    cursor: grab;
+    touch-action: none;
+}
+
+.editor-especial__visor.arrastrando { cursor: grabbing; }
+
+.editor-especial__visor img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    max-width: none;
+    transform-origin: 0 0;
+    will-change: transform;
+    pointer-events: none;
+}
+
+.editor-especial__vacio {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #777;
+    font-size: .95rem;
+    text-align: center;
+    padding: 0 15%;
+    pointer-events: none;
+}
+
+.editor-especial__botones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.editor-especial__estado {
+    margin-top: 8px;
+    font-size: .85rem;
+    color: #f0ad4e;
+}
+
+.editor-especial__estado.listo { color: #5cb85c; }
+
+.especial-precio { color: #f0ad4e; font-weight: 600; }

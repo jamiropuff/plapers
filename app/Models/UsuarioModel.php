@@ -487,13 +487,47 @@ class UsuarioModel extends Model
         return $Response;
     }
 
+    /**
+     * Correo de solicitud de placas especiales (precio por cotizar).
+     * Regresa true si se envió.
+     */
+    public function envia_correo_especiales(int $Id_User, int $Id_Pedido): bool
+    {
+        $Datos_User = $this->obtiene_usuario_por_id($Id_User);
+
+        if (empty($Datos_User['Email'])) {
+            return false;
+        }
+
+        $correo = 'Hola, recibimos tu diseño de placas especiales (pedido #' . $Id_Pedido . ').<br><br>'
+            . 'Nuestro personal revisará tu imagen y te enviaremos por correo el costo de cada placa. '
+            . 'También podrás consultarlo en Mis Compras, dando click '
+            . '<a href="' . base_url('compras/productos/' . $Id_Pedido) . '" target="_blank">aquí</a>.<br><br>'
+            . 'Una vez asignado el costo, el pago se realiza por depósito bancario y podrás subir tu comprobante '
+            . 'desde esa misma pantalla.<br><br>'
+            . 'Cualquier duda y/o aclaración estamos a tus órdenes.<br><br>Muchas gracias.';
+
+        $email = Services::email();
+        $email->setFrom('ventas@plapers.com.mx', 'PLAPERS');
+        $email->setTo($Datos_User['Email']);
+        $email->setSubject('Recibimos tu solicitud de placas especiales [# ' . $Id_Pedido . '] en PLAPERS');
+        $email->setMessage($correo);
+
+        if (!$email->send(false)) {
+            log_message('error', 'Correo de especiales ' . $Id_Pedido . ': ' . $email->printDebugger(['headers']));
+            return false;
+        }
+
+        return true;
+    }
+
     public function envia_correo_orden($Id_User, $Id_Pedido, $Id_Tipo_Pago, $Datos_Orden)
     {
         $Datos_User = $this->obtiene_usuario_por_id($Id_User);
 
         $correo = 'Hola, te confirmamos que ya recibimos tu pedido y para que lo podamos fabricar, '
             . 'necesitas subir tu comprobante de pago, dando click '
-            . '<a href="' . base_url('login') . '" target="_blank">aquí</a>. '
+            . '<a href="' . base_url('compras/productos/' . (int) $Id_Pedido) . '" target="_blank">aquí</a>. '
             . 'Te recordamos que nuestra información bancaria es:<br><br>';
 
         // Depósito Bancario
@@ -531,7 +565,8 @@ class UsuarioModel extends Model
         $email->setMessage($correo);
         $email->setMailType('html');
 
-        if (!$email->send()) {
+        if (!$email->send(false)) {
+            log_message('error', 'Correo de la orden ' . $Id_Pedido . ' no enviado: ' . strip_tags($email->printDebugger(['headers'])));
             return [
                 'Status' => 0,
                 'Msg'    => 'Falló el envío de correo'
@@ -590,7 +625,8 @@ class UsuarioModel extends Model
         $Foto,
         $Cantidad,
         $Precio_Unitario,
-        $Total
+        $Total,
+        ?string $Imagen_Personalizada = null
     ) {
         $tokenArr = explode('-', $Token);
         $Id_User  = substr($tokenArr[1], 1);
@@ -625,7 +661,8 @@ class UsuarioModel extends Model
                 'foto'                 => $Foto,
                 'cantidad'             => $Cantidad,
                 'precio_unitario'      => $Precio_Unitario,
-                'total'                => $Total
+                'total'                => $Total,
+                'imagen_personalizada' => $Imagen_Personalizada,
             ];
 
             $builder = $this->db->table('plap_t_orden_producto');

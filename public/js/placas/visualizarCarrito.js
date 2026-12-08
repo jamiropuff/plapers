@@ -24,6 +24,67 @@ function escapar(valor) {
 
 let ultimaCotizacion = null;
 
+/* ---------- Placas especiales (precio por cotizar) ---------- */
+function esEspecial(producto) {
+    return !!(producto && producto.imagen_personalizada);
+}
+
+function productosNormales(productos = cargarCarrito()) {
+    return productos.filter(producto => !esEspecial(producto));
+}
+
+function hayEspeciales(productos = cargarCarrito()) {
+    return productos.some(esEspecial);
+}
+
+function soloEspeciales(productos = cargarCarrito()) {
+    return productos.length > 0 && productos.every(esEspecial);
+}
+
+/** Aviso de precio por cotizar y método de pago forzado a depósito. */
+function actualizarAvisoEspeciales() {
+    const productos = cargarCarrito();
+    const lista = document.getElementById('carrito-desktop');
+    let aviso = document.getElementById('avisoEspeciales');
+
+    if (!hayEspeciales(productos)) {
+        aviso?.remove();
+    } else if (lista) {
+        if (!aviso) {
+            aviso = document.createElement('div');
+            aviso.id = 'avisoEspeciales';
+            aviso.className = 'alert alert-warning my-3';
+            lista.parentNode.insertBefore(aviso, lista);
+        }
+
+        aviso.innerHTML = soloEspeciales(productos)
+            ? '<strong>Placas especiales:</strong> el precio se cotiza después de revisar tu diseño. ' +
+              'Enviaremos tu solicitud y te mandaremos el costo por correo; también lo verás en Mis Compras. ' +
+              'El pago será por depósito bancario.'
+            : '<strong>Placas especiales:</strong> el total a pagar corresponde solo a las placas normales. ' +
+              'El costo de las placas especiales se te enviará por correo y lo verás en Mis Compras ' +
+              'una vez que nuestro personal lo asigne (pago por depósito bancario).';
+    }
+
+    const botonProcesar = document.getElementById('btnProcesarCompra');
+    if (botonProcesar && !botonProcesar.disabled) {
+        botonProcesar.textContent = soloEspeciales(productos) ? 'Enviar solicitud' : 'Procesar compra';
+    }
+
+    // Carrito solo con especiales: no hay cobro en línea.
+    const paypal = document.querySelector('input[name="metodo_pago"][value="PAYPAL"]');
+    const deposito = document.querySelector('input[name="metodo_pago"][value="DEPOSITO"]');
+
+    if (paypal && deposito) {
+        const bloquear = soloEspeciales(productos);
+        paypal.disabled = bloquear;
+        if (bloquear && !deposito.checked) {
+            deposito.checked = true;
+            deposito.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    }
+}
+
 // ¿Estamos en el paso 3 (verificación de la orden)?
 function esPaso3() {
     return typeof window.checkoutPaso3 === 'object' && window.checkoutPaso3 !== null;
@@ -42,7 +103,9 @@ function tipoEnvioCotizacion() {
 
 // Consultar precios y totales al servidor y actualizarlos en el carrito.
 async function aplicarPreciosCarrito() {
-    const productos = cargarCarrito();
+    const todos = cargarCarrito();
+    // Las placas especiales no se cotizan aquí (precio por cotizar).
+    const productos = productosNormales(todos);
 
     if (!productos.length) {
         ultimaCotizacion = null;
@@ -72,9 +135,16 @@ async function aplicarPreciosCarrito() {
 
         // Actualizar el precio de cada partida con el del servidor.
         const actuales = cargarCarrito();
+        let indiceNormal = 0;
 
-        actuales.forEach((producto, indice) => {
-            const precio = resultado.precios[indice];
+        actuales.forEach(producto => {
+            if (esEspecial(producto)) {
+                producto.precio_unitario = 0;
+                producto.precio = 0;
+                return;
+            }
+
+            const precio = resultado.precios[indiceNormal++];
             if (!precio) return;
 
             producto.precio_unitario = Number(precio.precio_unitario);
@@ -126,8 +196,17 @@ function renderizarCarrito() {
             .map(n => `<div>Línea ${n}: ${escapar(p['linea' + n].texto)}</div>`)
             .join('');
 
-        const imagen = producto.foto
-            ? `<img src="${escapar(producto.foto)}"
+        const especial = esEspecial(producto);
+        const textoPrecio = especial
+            ? '<span class="especial-precio">Por cotizar</span>'
+            : `<strong>${moneda.format(precio)}</strong>`;
+        const textoTotal = especial
+            ? '<span class="especial-precio">Por cotizar</span>'
+            : `<strong>${moneda.format(total)}</strong>`;
+
+        const fotoLista = especial ? (producto.imagen_url || producto.foto) : producto.foto;
+        const imagen = fotoLista
+            ? `<img src="${escapar(fotoLista)}"
                     alt="${escapar(producto.nom_producto)}"
                     style="width:85px;height:auto;object-fit:contain">`
             : '';
@@ -152,13 +231,13 @@ function renderizarCarrito() {
                         ${imagen}${detalles}
                     </div>
                     <div class="mt-3">
-                        Precio: <strong>${moneda.format(precio)}</strong>
+                        Precio: ${textoPrecio}
                     </div>
                     <div class="mt-2">
                         Cantidad: ${cantidad}
                     </div>
                     <div class="mt-2">
-                        Total: <strong>${moneda.format(total)}</strong>
+                        Total: ${textoTotal}
                     </div>
                     ${esPaso3() ? '' : `<button type="button" class="remove-product mt-2 text-danger"
                             data-indice="${indice}">Eliminar ×</button>`}
@@ -174,13 +253,13 @@ function renderizarCarrito() {
                     ${imagen}${detalles}
                 </div>
                 <div class="product-price text-center" style="width:15%">
-                    <strong>${moneda.format(precio)}</strong>
+                    ${textoPrecio}
                 </div>
                 <div class="product-quantity text-center" style="width:15%">
                     ${cantidad}
                 </div>
                 <div class="product-line-price text-center" style="width:15%">
-                    <strong>${moneda.format(total)}</strong>
+                    ${textoTotal}
                 </div>
                 <div class="product-removal text-center" style="width:10%">
                     ${esPaso3() ? '' : `<button type="button" class="remove-product"
@@ -207,6 +286,7 @@ function renderizarCarrito() {
 
     actualizarContadorCarrito();
     renderizarPlacasCarrito();
+    actualizarAvisoEspeciales();
 }
 
 /**
@@ -219,7 +299,8 @@ function actualizarResumenPago() {
     // Paso 1: valor del radio. Paso 3: valor guardado en la sesión del servidor.
     const quiereEnvio = tipoEnvioCotizacion() === 1;
 
-    const productos = cargarCarrito();
+    // Solo las placas normales se cobran; las especiales se cotizan después.
+    const productos = productosNormales();
     const totales = calcularTotales(productos);
 
     const moneda = new Intl.NumberFormat('es-MX', {
@@ -384,20 +465,28 @@ function generarVistaPlaca(producto) {
         `;
     }
 
+    // Placa especial: placa blanca + imagen del cliente recortada + barrenos.
+    const capaEspecial = esEspecial(producto)
+        ? `<img class="placa-especial-fondo"
+                src="${escapar(producto.imagen_url || '')}" alt="" loading="lazy">
+           <div class="placa-especial-barrenos"><span></span><span></span><span></span><span></span></div>`
+        : '';
+
     return `
-        <div class="placa-preview categoria-${escapar(idCategoria)}">
+        <div class="placa-preview categoria-${escapar(idCategoria)}${esEspecial(producto) ? ' placa-preview--especial' : ''}">
 
             ${generarLinea(1)}
             ${generarLinea(2)}
             ${generarLinea(3)}
 
-            <div class="imgs-zoom-area">
+            <div class="imgs-zoom-area" style="position:relative">
                 <img
                     class="placa--img placa-base"
                     src="${escapar(foto)}"
                     alt="${escapar(producto.nom_producto || 'Placa personalizada')}"
                     loading="lazy"
                 >
+                ${capaEspecial}
 
                 ${imagenAcabado}
             </div>

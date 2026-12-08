@@ -17,11 +17,15 @@ class AuthRoleFilter implements FilterInterface
             !$session->has('User_ID') ||
             !$session->has('Rol')
         ) {
-            return redirect()->to(
-                empty($arguments) || !in_array('2', $arguments, true)
-                    ? ADMIN_HOME . 'panel'
-                    : base_url('login')
-            );
+            if (empty($arguments) || !in_array('2', $arguments, true)) {
+                return redirect()->to(ADMIN_HOME . 'panel');
+            }
+
+            // Cliente sin sesión: al iniciar sesión regresa a la página que pidió
+            // (main.js solo acepta destinos internos permitidos).
+            $destino = trim($request->getUri()->getPath(), '/');
+
+            return redirect()->to(base_url('login') . ($destino !== '' ? '?redirect=' . rawurlencode($destino) : ''));
         }
 
         // Roles permitidos definidos en Routes.php.

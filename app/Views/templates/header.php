@@ -38,6 +38,7 @@
     <link rel="stylesheet" href="<?= base_url() ?>/assets/css/style.css">
     <link rel="stylesheet" href="<?= base_url() ?>/assets/css/placas-front.css">
     <link rel="stylesheet" href="<?= base_url() ?>/assets/css/custom.css">
+    <link rel="stylesheet" href="<?= base_url() ?>/assets/css/placa-especial.css">
 </head>
 
 <body>

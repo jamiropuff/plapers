@@ -7,6 +7,8 @@ $envioDomicilio = (int) $orden['id_tipo_envio'] === 1;
 $metodoPago = (int) $orden['id_tipo_pago'] === 1 ? 'PayPal' : 'Depósito bancario';
 $cantidadProductos = array_sum(array_map(static fn($p) => (int) $p['cantidad'], $productos));
 $moneda = static fn($valor) => '$ ' . number_format((float) $valor, 2);
+$porCotizar = !empty($porCotizar);
+$listaParaPagar = !empty($listaParaPagar);
 ?>
 <main class="py-5 compra-detalle" style="background-color: #0d0d0d; min-height: 80vh;">
     <div class="container">
@@ -103,7 +105,7 @@ $moneda = static fn($valor) => '$ ' . number_format((float) $valor, 2);
                                 <tr><td class="text-white-50">Envío</td><td class="text-end"><?= $moneda($orden['envio']) ?></td></tr>
                             <?php endif; ?>
                             <tr><td class="text-white-50">IVA</td><td class="text-end"><?= $moneda($orden['iva']) ?></td></tr>
-                            <tr><td class="fw-bold">Total a pagar</td><td class="text-end fw-bold fs-5"><?= (float) $orden['total'] > 0 ? $moneda($orden['total']) . ' MXN' : '<span class="especial-precio">Por cotizar</span>' ?></td></tr>
+                            <tr><td class="fw-bold">Total a pagar</td><td class="text-end fw-bold fs-5"><?= $porCotizar ? '<span class="especial-precio">Por cotizar</span>' : $moneda($orden['total']) . ' MXN' ?></td></tr>
                         </table>
                     </div>
                 </div>
@@ -113,6 +115,9 @@ $moneda = static fn($valor) => '$ ' . number_format((float) $valor, 2);
         <div class="d-flex flex-wrap gap-2 mt-4">
             <a href="<?= base_url('mis-compras') ?>" class="btn btn-secondary"><i class="fa-solid fa-arrow-left me-1"></i> Regresar a Mis Compras</a>
             <a href="<?= base_url('compras/productos/' . $idOrden) ?>" class="btn btn-outline-light"><i class="fa-solid fa-eye me-1"></i> Ver pedido</a>
+            <?php if ($listaParaPagar): ?>
+                <a href="<?= base_url('compras/pagar/' . $idOrden) ?>" class="btn btn-warning fw-bold"><i class="fa-brands fa-paypal me-1"></i> Pagar en línea</a>
+            <?php endif; ?>
         </div>
     </div>
 </main>

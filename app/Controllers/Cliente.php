@@ -599,6 +599,8 @@ class Cliente extends BaseController
             ->where('id_estatus_pago !=', 2)
             ->update([
                 'id_estatus_pago' => 2,
+                // Órdenes de depósito (p. ej. placas especiales) pagadas en línea después.
+                'id_tipo_pago'    => 1,
                 'payer_id'        => $resumen['payer_id'],
                 'txn_id'          => $captureId,
                 'paypal'          => json_encode($resumen, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),

@@ -178,7 +178,25 @@ class CatalogosModel extends Model
      * @param int   $tipoUsuario 1 normal, 2 descuento.
      * @param int   $idTipoEnvio 1 envío a domicilio, 2 recoger en oficina, 0 sin definir.
      */
-    public function cotizarCarrito(array $productos, int $tipoUsuario, int $idTipoEnvio = 0): array
+    /** Envío: $192 por cada bloque de hasta 20 placas. */
+    public const PLACAS_POR_ENVIO = 20;
+    public const PRECIO_POR_ENVIO = 192;
+
+    /** Costo de envío para un total de placas (solo envío a domicilio, id 1). */
+    public static function costoEnvio(int $placas, int $idTipoEnvio): float
+    {
+        if ($idTipoEnvio !== 1 || $placas < 1) {
+            return 0.0;
+        }
+
+        return (float) (ceil($placas / self::PLACAS_POR_ENVIO) * self::PRECIO_POR_ENVIO);
+    }
+
+    /**
+     * $placasExtraEnvio: placas especiales del mismo carrito. No cambian el
+     * precio por volumen, pero sí cuentan para los paquetes de envío.
+     */
+    public function cotizarCarrito(array $productos, int $tipoUsuario, int $idTipoEnvio = 0, int $placasExtraEnvio = 0): array
     {
         $validados = [];
         $totalPlacas = 0;
@@ -232,8 +250,7 @@ class CatalogosModel extends Model
         $subtotal = round($totalProductos / 1.16, 2);
         $iva = round($totalProductos - $subtotal, 2);
 
-        // Envío: $192 por cada bloque de hasta 20 placas.
-        $envio = $idTipoEnvio === 1 ? (float) (ceil($totalPlacas / 20) * 192) : 0.0;
+        $envio = self::costoEnvio($totalPlacas + max(0, $placasExtraEnvio), $idTipoEnvio);
 
         return [
             'detalle'         => $detalle,

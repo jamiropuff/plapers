@@ -11,6 +11,9 @@ $esImagen = static fn(string $archivo) => in_array(strtolower(pathinfo($archivo,
 
 $urlComprobante = base_url('compras/archivo/' . $idOrden . '/comprobante');
 $urlConstancia = base_url('compras/archivo/' . $idOrden . '/constancia');
+$porCotizar = !empty($porCotizar);
+$listaParaPagar = !empty($listaParaPagar);
+$pagoCancelado = service('request')->getGet('pago') === 'cancelado';
 ?>
 <main class="py-5 compra-detalle" style="background-color: #0d0d0d; min-height: 80vh;">
     <div class="container">
@@ -32,6 +35,14 @@ $urlConstancia = base_url('compras/archivo/' . $idOrden . '/constancia');
         <?php endif; ?>
         <?php if (session()->getFlashdata('success')): ?>
             <div class="alert alert-success"><?= esc(session()->getFlashdata('success')) ?></div>
+        <?php endif; ?>
+        <?php if ($pagoCancelado && $listaParaPagar): ?>
+            <div class="alert alert-info">No se completó el pago en PayPal. Tu pedido sigue pendiente: puedes intentarlo de nuevo o pagar por depósito y subir tu comprobante.</div>
+        <?php endif; ?>
+        <?php if ($porCotizar): ?>
+            <div class="alert alert-warning">Estamos revisando el diseño de tus placas especiales. Te enviaremos el costo por correo y aquí podrás pagar en línea o subir tu comprobante de depósito.</div>
+        <?php elseif ($listaParaPagar): ?>
+            <div class="alert alert-success">Tu pedido ya tiene costo. Total a pagar: <strong>$<?= number_format((float) $orden['total'], 2) ?> MXN</strong>. Puedes pagar en línea o subir tu comprobante de depósito.</div>
         <?php endif; ?>
 
         <div class="d-flex flex-wrap gap-2 mb-4">
@@ -66,6 +77,9 @@ $urlConstancia = base_url('compras/archivo/' . $idOrden . '/constancia');
                             <p class="small text-white-50">Sube la foto o captura de tu depósito o transferencia (JPG, PNG o GIF, máx. 5 MB).</p>
                         <?php endif; ?>
 
+                        <?php if ($porCotizar): ?>
+                            <p class="small text-warning mb-0">Podrás subir tu comprobante cuando te enviemos el costo de tus placas especiales.</p>
+                        <?php else: ?>
                         <form action="<?= base_url('compras/productos/' . $idOrden . '/comprobante') ?>" method="post" enctype="multipart/form-data" class="js-subir-archivo" data-max="5242880" data-ext="jpg,jpeg,png,gif">
                             <?= csrf_field() ?>
                             <input type="file" class="form-control mb-2" name="archivo" accept=".jpg,.jpeg,.png,.gif,image/*" required>
@@ -73,6 +87,14 @@ $urlConstancia = base_url('compras/archivo/' . $idOrden . '/constancia');
                                 <i class="fa-solid fa-upload me-1"></i> <?= empty($orden['comprobante']) ? 'Cargar' : 'Reemplazar' ?>
                             </button>
                         </form>
+                        <?php endif; ?>
+
+                        <?php if ($listaParaPagar): ?>
+                            <div class="text-center text-white-50 small my-2">o bien</div>
+                            <a href="<?= base_url('compras/pagar/' . $idOrden) ?>" class="btn btn-warning w-100 fw-bold">
+                                <i class="fa-brands fa-paypal me-1"></i> Pagar en línea con PayPal
+                            </a>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>
@@ -233,7 +255,7 @@ $urlConstancia = base_url('compras/archivo/' . $idOrden . '/constancia');
                     <?php if ((float) $orden['envio'] > 0): ?>
                         <tr><td class="text-white-50">Envío</td><td class="text-end">$<?= number_format((float) $orden['envio'], 2) ?></td></tr>
                     <?php endif; ?>
-                    <tr><td class="fw-bold">Total</td><td class="text-end fw-bold"><?= (float) $orden['total'] > 0 ? '$' . number_format((float) $orden['total'], 2) . ' MXN' : '<span class="especial-precio">Por cotizar</span>' ?></td></tr>
+                    <tr><td class="fw-bold">Total</td><td class="text-end fw-bold"><?= $porCotizar ? '<span class="especial-precio">Por cotizar</span>' : '$' . number_format((float) $orden['total'], 2) . ' MXN' ?></td></tr>
                 </table>
             </div>
         </div>

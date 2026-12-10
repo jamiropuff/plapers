@@ -7,9 +7,18 @@ use App\Models\CatTipoPagoModel;
 use App\Models\CatEstatusPagoModel;
 use App\Models\CatTipoEnvioModel;
 use App\Models\CatEstatusPedidoModel;
+use App\Libraries\XlsxSimple;
 
 class OrdenesController extends BaseController
 {
+    /**
+     * Placas especiales: true = el personal captura el envío a mano.
+     * false = se respeta el envío calculado al comprar ($192 por cada 20 placas).
+     */
+    public const ENVIO_ESPECIAL_MANUAL = false;
+
+    /** Roles que pueden cotizar placas especiales (Admin, Ventas, Producción). */
+    private const ROLES_COTIZACION = [1, 3, 5];
 
     public function ordenes_activas()
     {
@@ -182,6 +191,8 @@ class OrdenesController extends BaseController
 
                 $data["Productos"] = $ordenModel->obtieneDatosOrdenProducto($Id_Orden);
                 $data["TipoEnvio"] = $ordenModel->listaEnvio();
+                $data["Cotizacion"] = $ordenModel->estadoCotizacion((int) $Id_Orden);
+                $data["EnvioManual"] = self::ENVIO_ESPECIAL_MANUAL;
             }
         } else {
 
@@ -215,8 +226,419 @@ class OrdenesController extends BaseController
         echo view('admin/templates/breadcrumb', $data_breadcrumb);
         echo view('admin/ordenes/producto', $data);
         echo view('admin/templates/footer', $data_footer);
-        // echo view('admin/scripts/ordenes', $data_session);
+        echo view('admin/scripts/ordenes_productos', $data);
         echo view('admin/templates/end', $data_footer);
+    }
+
+    /* =====================================================
+       PLACAS ESPECIALES: costo y correo con el total a pagar
+    ===================================================== */
+
+    private function puedeCotizar(): bool
+    {
+        return in_array((int) session()->get('Rol'), self::ROLES_COTIZACION, true);
+    }
+
+    private function jsonError(string $msg, int $status = 400)
+    {
+        return $this->response->setStatusCode($status)->setJSON(['ok' => false, 'msg' => $msg]);
+    }
+
+    /** POST panel/ordenes/especial/precio: guarda el precio unitario (IVA incluido) de una placa especial. */
+    public function guardarPrecioEspecial()
+    {
+        if (!$this->puedeCotizar()) {
+            return $this->jsonError('No tienes permiso para cotizar placas.', 403);
+        }
+
+        $idOrden = (int) $this->request->getPost('id_orden');
+        $idOrdenProducto = (int) $this->request->getPost('id_orden_producto');
+        $precio = round((float) $this->request->getPost('precio'), 2);
+
+        if ($precio <= 0) {
+            return $this->jsonError('Captura un precio mayor a 0.');
+        }
+
+        $db = \Config\Database::connect();
+
+        $orden = $db->table('plap_t_orden')
+            ->select('id_orden, id_estatus_pago, fecha_cotizacion')
+            ->where('id_orden', $idOrden)
+            ->get()
+            ->getRowArray();
+
+        if (!$orden) {
+            return $this->jsonError('No se encontró la orden.', 404);
+        }
+
+        if ((int) $orden['id_estatus_pago'] !== 1) {
+            return $this->jsonError('La orden ya está pagada o cancelada; no se puede cambiar el precio.');
+        }
+
+        $renglon = $db->table('plap_t_orden_producto')
+            ->select('id_orden_producto, cantidad, precio_unitario, imagen_personalizada')
+            ->where('id_orden_producto', $idOrdenProducto)
+            ->where('id_orden', $idOrden)
+            ->get()
+            ->getRowArray();
+
+        if (!$renglon || trim((string) $renglon['imagen_personalizada']) === '') {
+            return $this->jsonError('La placa no es especial o no pertenece a la orden.');
+        }
+
+        $ordenModel = new OrdenModel();
+        $antes = $ordenModel->estadoCotizacion($idOrden);
+
+        $importe = round($precio * (int) $renglon['cantidad'], 2);
+
+        $db->transStart();
+
+        $db->table('plap_t_orden_producto')
+            ->where('id_orden_producto', $idOrdenProducto)
+            ->update(['precio_unitario' => $precio, 'total' => $importe]);
+
+        $envioManual = null;
+        if (self::ENVIO_ESPECIAL_MANUAL && $this->request->getPost('envio') !== null) {
+            $envioManual = (float) $this->request->getPost('envio');
+        }
+
+        $totales = $ordenModel->recalculaTotales($idOrden, $envioManual);
+
+        $db->transComplete();
+
+        if ($db->transStatus() === false) {
+            return $this->jsonError('No se pudo guardar el precio, intenta de nuevo.', 500);
+        }
+
+        // El modal se abre solo cuando este guardado completó la cotización
+        // y el correo aún no se ha enviado; el botón permite reenviarlo.
+        $completo = $totales['pendientes'] === 0;
+        $abrirCorreo = $completo && $antes['pendientes'] > 0 && empty($orden['fecha_cotizacion']);
+
+        return $this->response->setJSON([
+            'ok'         => true,
+            'importe'    => $importe,
+            'totales'    => $totales,
+            'completo'   => $completo,
+            'abrir_correo' => $abrirCorreo,
+            'correo'     => $abrirCorreo ? model('App\Models\UsuarioModel')->borrador_correo_cotizacion($idOrden) : null,
+        ]);
+    }
+
+    /** GET panel/ordenes/especial/correo/{id}: borrador del correo (para reenviar). */
+    public function borradorCorreoCotizacion($idOrden = null)
+    {
+        if (!$this->puedeCotizar()) {
+            return $this->jsonError('No tienes permiso.', 403);
+        }
+
+        $idOrden = (int) $idOrden;
+        $estado = (new OrdenModel())->estadoCotizacion($idOrden);
+
+        if ($estado['especiales'] === 0 || $estado['pendientes'] > 0) {
+            return $this->jsonError('Primero asigna el costo de todas las placas especiales.');
+        }
+
+        return $this->response->setJSON([
+            'ok'     => true,
+            'correo' => model('App\Models\UsuarioModel')->borrador_correo_cotizacion($idOrden),
+        ]);
+    }
+
+    /** POST panel/ordenes/especial/correo: envía (o reenvía) el correo con el total a pagar. */
+    public function enviarCorreoCotizacion()
+    {
+        if (!$this->puedeCotizar()) {
+            return $this->jsonError('No tienes permiso.', 403);
+        }
+
+        $idOrden = (int) $this->request->getPost('id_orden');
+        $asunto = trim((string) $this->request->getPost('asunto'));
+        $mensaje = trim((string) $this->request->getPost('mensaje'));
+
+        if ($asunto === '' || $mensaje === '') {
+            return $this->jsonError('El asunto y el mensaje son obligatorios.');
+        }
+
+        $estado = (new OrdenModel())->estadoCotizacion($idOrden);
+        if ($estado['especiales'] === 0 || $estado['pendientes'] > 0) {
+            return $this->jsonError('Primero asigna el costo de todas las placas especiales.');
+        }
+
+        $resultado = model('App\Models\UsuarioModel')->envia_correo_cotizacion(
+            $idOrden,
+            mb_substr($asunto, 0, 200),
+            mb_substr($mensaje, 0, 5000)
+        );
+
+        if ((int) $resultado['Status'] !== 1) {
+            return $this->jsonError($resultado['Msg'], 500);
+        }
+
+        $fecha = date('Y-m-d H:i:s');
+        \Config\Database::connect()->table('plap_t_orden')
+            ->where('id_orden', $idOrden)
+            ->update(['fecha_cotizacion' => $fecha]);
+
+        return $this->response->setJSON(['ok' => true, 'msg' => $resultado['Msg'], 'fecha' => $fecha]);
+    }
+
+    /* =====================================================
+       CAMBIO DE ESTATUS DESDE ÓRDENES ACTIVAS
+    ===================================================== */
+
+    /** Roles que pueden cambiar el estatus de pago (Admin, Ventas). */
+    private const ROLES_PAGO = [1, 3];
+
+    /** Estatus de pedido "Fabricado": solo los marca Producción (rol 5). */
+    private const ESTATUS_FABRICADO = [3, 7];
+
+    /** Estatus de pedido "Finalizado": la orden sale de Activas. */
+    private const ESTATUS_FINALIZADO = [8, 9];
+
+    /** Estatus de pedido "En producción": piden fecha de entrega. */
+    private const ESTATUS_PRODUCCION = [2, 6];
+
+    /** GET panel/ordenes/estatus/correo?tipo=pago|pedido&id_orden=&id_estatus= : borrador del correo. */
+    public function borradorCorreoEstatus()
+    {
+        if (!in_array((int) session()->get('Rol'), [1, 3, 5], true)) {
+            return $this->jsonError('No tienes permiso.', 403);
+        }
+
+        $tipo = $this->request->getGet('tipo') === 'pago' ? 'pago' : 'pedido';
+        $idOrden = (int) $this->request->getGet('id_orden');
+        $idEstatus = (int) $this->request->getGet('id_estatus');
+
+        $correo = model('App\Models\UsuarioModel')->borrador_correo_estatus($idOrden, $tipo, $idEstatus);
+
+        return $this->response->setJSON(['ok' => true, 'correo' => $correo]);
+    }
+
+    /** Envía el correo de estatus si el personal lo pidió. Regresa el mensaje para el panel. */
+    private function correoEstatusSolicitado(int $idOrden): ?array
+    {
+        if ($this->request->getPost('enviar_correo') !== '1') {
+            return null;
+        }
+
+        $asunto = trim((string) $this->request->getPost('asunto'));
+        $mensaje = trim((string) $this->request->getPost('mensaje'));
+
+        if ($asunto === '' || $mensaje === '') {
+            return ['Status' => 0, 'Msg' => 'No se envió el correo: falta el asunto o el mensaje.'];
+        }
+
+        return model('App\Models\UsuarioModel')->envia_correo_estatus(
+            $idOrden,
+            mb_substr($asunto, 0, 200),
+            mb_substr($mensaje, 0, 5000)
+        );
+    }
+
+    /** POST panel/ordenes/estatus/pago */
+    public function cambiarEstatusPago()
+    {
+        $session = session();
+        if (!in_array((int) $session->get('Rol'), self::ROLES_PAGO, true)) {
+            return $this->jsonError('No tienes permiso para cambiar el estatus de pago.', 403);
+        }
+
+        $idOrden = (int) $this->request->getPost('id_orden');
+        $idEstatusPago = (int) $this->request->getPost('id_estatus_pago');
+
+        $ordenModel = new OrdenModel();
+        $orden = $ordenModel->estadoOrden($idOrden);
+        $estatus = $ordenModel->catEstatusPago($idEstatusPago);
+
+        if (!$orden) {
+            return $this->jsonError('No se encontró la orden.', 404);
+        }
+        if (!$estatus) {
+            return $this->jsonError('Selecciona un estatus de pago válido.');
+        }
+        if ((int) $orden['id_estatus_pago'] === $idEstatusPago) {
+            return $this->jsonError('La orden ya tiene el estatus "' . $estatus['estatus_pago'] . '".');
+        }
+        if ($idEstatusPago === 2) {
+            $cotizacion = $ordenModel->estadoCotizacion($idOrden);
+            if ($cotizacion['pendientes'] > 0 || (float) $orden['total'] <= 0) {
+                return $this->jsonError('La orden tiene placas especiales sin costo; asígnalo antes de marcarla como pagada.');
+            }
+        }
+
+        if (!$ordenModel->cambiaEstatusPago($idOrden, $idEstatusPago, (int) $session->get('User_ID'))) {
+            return $this->jsonError('No se pudo actualizar la orden, intenta de nuevo.', 500);
+        }
+
+        $correo = $idEstatusPago === 2 ? $this->correoEstatusSolicitado($idOrden) : null;
+
+        return $this->response->setJSON([
+            'ok'              => true,
+            'msg'             => 'Estatus de pago actualizado a "' . $estatus['estatus_pago'] . '".',
+            'correo'          => $correo,
+            'id_estatus_pago' => $idEstatusPago,
+            'estatus_pago'    => $estatus['estatus_pago'],
+            'sale_de_activas' => $idEstatusPago === 3,
+        ]);
+    }
+
+    /** POST panel/ordenes/estatus/pedido */
+    public function cambiarEstatusPedido()
+    {
+        $session = session();
+        $rol = (int) $session->get('Rol');
+        if (!in_array($rol, [1, 3, 5], true)) {
+            return $this->jsonError('No tienes permiso para cambiar el estatus del pedido.', 403);
+        }
+
+        $idOrden = (int) $this->request->getPost('id_orden');
+        $idEstatusPedido = (int) $this->request->getPost('id_estatus_pedido');
+
+        $ordenModel = new OrdenModel();
+        $orden = $ordenModel->estadoOrden($idOrden);
+        $estatus = $ordenModel->catEstatusPedido($idEstatusPedido);
+
+        if (!$orden) {
+            return $this->jsonError('No se encontró la orden.', 404);
+        }
+        $tipoEnvio = (int) $orden['id_tipo_envio'] > 0 ? (int) $orden['id_tipo_envio'] : 1;
+        if (!$estatus || (int) $estatus['id_tipo_envio'] !== $tipoEnvio) {
+            return $this->jsonError('Selecciona un estatus de pedido válido para el tipo de envío de la orden.');
+        }
+
+        $esFabricado = in_array($idEstatusPedido, self::ESTATUS_FABRICADO, true);
+        if ($rol === 5 && !$esFabricado) {
+            return $this->jsonError('Producción solo puede marcar el pedido como Fabricado.', 403);
+        }
+        if ($rol !== 5 && $esFabricado) {
+            return $this->jsonError('Solo Producción puede marcar el pedido como Fabricado.', 403);
+        }
+        if ((int) $orden['id_estatus_pago'] !== 2) {
+            return $this->jsonError('La orden debe estar PAGADA para modificar el estatus del pedido.');
+        }
+        if ((int) $orden['id_estatus_pedido'] === $idEstatusPedido) {
+            return $this->jsonError('El pedido ya tiene el estatus "' . $estatus['estatus_pedido'] . '".');
+        }
+
+        $fechaEntrega = null;
+        if (in_array($idEstatusPedido, self::ESTATUS_PRODUCCION, true)) {
+            $fechaEntrega = (string) $this->request->getPost('fecha_entrega');
+            $fecha = \DateTime::createFromFormat('!Y-m-d', $fechaEntrega);
+            if (!$fecha || $fecha->format('Y-m-d') !== $fechaEntrega) {
+                return $this->jsonError('Captura la fecha de entrega de producción.');
+            }
+            if ($fechaEntrega <= date('Y-m-d')) {
+                return $this->jsonError('La fecha de entrega debe ser posterior a hoy.');
+            }
+        }
+
+        $texto = trim((string) $this->request->getPost('mensaje'));
+
+        if (!$ordenModel->cambiaEstatusPedido($idOrden, $idEstatusPedido, (int) $session->get('User_ID'), $fechaEntrega, $texto !== '' ? $texto : null)) {
+            return $this->jsonError('No se pudo actualizar el pedido, intenta de nuevo.', 500);
+        }
+
+        $conCorreo = !$esFabricado && $idEstatusPedido !== 1 && $idEstatusPedido !== 5;
+        $correo = $conCorreo ? $this->correoEstatusSolicitado($idOrden) : null;
+
+        // Producción solo ve pedidos "En producción"; los demás salen al finalizar.
+        $saleDeActivas = $rol === 5
+            ? !in_array($idEstatusPedido, self::ESTATUS_PRODUCCION, true)
+            : in_array($idEstatusPedido, self::ESTATUS_FINALIZADO, true);
+
+        return $this->response->setJSON([
+            'ok'                => true,
+            'msg'               => 'Estatus del pedido actualizado a "' . $estatus['estatus_pedido'] . '".',
+            'correo'            => $correo,
+            'id_estatus_pedido' => $idEstatusPedido,
+            'estatus_pedido'    => $estatus['estatus_pedido'],
+            'fecha_produccion'  => in_array($idEstatusPedido, self::ESTATUS_PRODUCCION, true) ? date('Y-m-d') : null,
+            'sale_de_activas'   => $saleDeActivas,
+        ]);
+    }
+
+    /** GET panel/ordenes/excel/{id}: descarga los productos de la orden en Excel. */
+    public function excel($idOrden = null)
+    {
+        if (!in_array((int) session()->get('Rol'), [1, 3, 5], true)) {
+            return redirect()->to('/login');
+        }
+
+        $idOrden = (int) $idOrden;
+        $orden = (new OrdenModel())->datosExcel($idOrden);
+
+        if (!$orden) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound('No se encontró la orden.');
+        }
+
+        $cliente = trim($orden['nombres'] . ' ' . $orden['paterno'] . ' ' . $orden['materno']);
+
+        $xlsx = new XlsxSimple('Orden ' . $idOrden);
+        $xlsx->anchos([26, 40, 40, 11, 17, 15, 17]);
+        $xlsx->fila([['PLAPERS · Orden #' . $idOrden, 'titulo']]);
+        $xlsx->fila([['Cliente:', 'negrita'], $cliente]);
+        $xlsx->fila([['Fecha del pedido:', 'negrita'], (string) $orden['fecha_pedido']]);
+        $xlsx->fila([['Tipo de pago:', 'negrita'], (string) $orden['tipo_pago']]);
+        $xlsx->fila([['Envío a domicilio:', 'negrita'], (int) $orden['id_tipo_envio'] === 1 ? 'SI' : 'NO']);
+        $xlsx->fila([['Estatus de pago:', 'negrita'], (string) $orden['estatus_pago']]);
+        $xlsx->fila([['Estatus del pedido:', 'negrita'], (string) $orden['estatus_pedido']]);
+        $xlsx->fila();
+
+        $xlsx->fila([
+            ['CATEGORÍA', 'encabezado'], ['PRODUCTO', 'encabezado'], ['TEXTO', 'encabezado'],
+            ['CANTIDAD', 'encabezado'], ['PRECIO', 'encabezado'], ['IVA', 'encabezado'], ['TOTAL', 'encabezado'],
+        ]);
+
+        $porCotizar = false;
+        foreach ($orden['productos'] as $producto) {
+            $cantidad = (int) $producto['cantidad'];
+            $precio = round((float) $producto['precio_unitario'], 2);
+            $total = round($cantidad * $precio, 2);
+            $especial = trim((string) $producto['imagen_personalizada']) !== '';
+            $sinCosto = $especial && $precio <= 0;
+            $porCotizar = $porCotizar || $sinCosto;
+
+            $texto = implode(' / ', array_filter(array_map('trim', [
+                (string) $producto['texto_linea1'],
+                (string) $producto['texto_linea2'],
+                (string) $producto['texto_linea3'],
+            ]), 'strlen'));
+            if ($especial) {
+                $texto = 'Diseño especial (imagen del cliente)';
+            }
+
+            $xlsx->fila([
+                (string) $producto['nom_categoria'],
+                (string) $producto['nom_producto'],
+                $texto,
+                $cantidad,
+                $sinCosto ? 'Por cotizar' : [$precio, 'moneda'],
+                $sinCosto ? 'Por cotizar' : [round(($total / 1.16) * 0.16, 2), 'moneda'],
+                $sinCosto ? 'Por cotizar' : [$total, 'moneda'],
+            ]);
+        }
+
+        $xlsx->fila();
+        $resumen = [
+            'Subtotal'       => (float) $orden['subtotal'],
+            'IVA'            => (float) $orden['iva'],
+            'Envío'          => (float) $orden['envio'],
+            'Total a pagar'  => (float) $orden['total'],
+        ];
+        foreach ($resumen as $etiqueta => $valor) {
+            $esTotal = $etiqueta === 'Total a pagar';
+            $celda = $esTotal && $porCotizar
+                ? ['Por cotizar', 'negrita']
+                : [round($valor, 2), $esTotal ? 'moneda_negrita' : 'moneda'];
+            $xlsx->fila(['', '', '', '', '', [$etiqueta, 'negrita'], $celda]);
+        }
+
+        return $this->response
+            ->setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            ->setHeader('Content-Disposition', 'attachment; filename="orden_' . $idOrden . '.xlsx"')
+            ->setHeader('Cache-Control', 'no-store')
+            ->setBody($xlsx->generar());
     }
 
     public function ordenes_finalizadas()

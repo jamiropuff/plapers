@@ -120,21 +120,85 @@ class ComprasController extends BaseController
             ->getResultArray();
 
         // Placas especiales: URL de la imagen del cliente (null si no es especial).
+        $especiales = 0;
+        $pendientes = 0;
         foreach ($productos as &$producto) {
             $imagen = (string) ($producto['imagen_personalizada'] ?? '');
             $producto['imagen_url'] = preg_match(Placas::ESPECIAL_PATRON, $imagen)
                 ? base_url('placas/especial/imagen/' . $imagen)
                 : null;
+
+            if ($producto['imagen_url'] !== null) {
+                $especiales++;
+                if ((float) $producto['precio_unitario'] <= 0) {
+                    $pendientes++;
+                }
+            }
         }
         unset($producto);
 
+        $porCotizar = $pendientes > 0;
+
         return [
             'orden'       => $orden,
+            'porCotizar'  => $porCotizar,
+            // Orden especial ya cotizada y sin pagar: puede pagarse en línea.
+            'listaParaPagar' => $especiales > 0 && !$porCotizar
+                && (float) $orden['total'] > 0 && (int) $orden['id_estatus_pago'] === 1,
             'contacto'    => $contacto,
             'direccion'   => $direccion,
             'facturacion' => $facturacion,
             'productos'   => $productos,
         ];
+    }
+
+    /**
+     * GET compras/pagar/{id}: paga en línea (PayPal) una orden de placas
+     * especiales ya cotizada. Al cancelar regresa al pedido sin cancelarlo.
+     */
+    public function pagar($idOrden = null)
+    {
+        $datos = $this->datosPedido((int) $idOrden);
+
+        if ($datos === null) {
+            return redirect()->to(base_url('mis-compras'))
+                ->with('error', 'No se encontró el pedido o no pertenece a tu cuenta.');
+        }
+
+        $orden = $datos['orden'];
+        $idOrden = (int) $orden['id_orden'];
+
+        if (!$datos['listaParaPagar']) {
+            return $this->volver($idOrden, 'Este pedido no tiene un pago pendiente en línea.');
+        }
+
+        $paypal = new \App\Libraries\PaypalRest();
+        if (!$paypal->configurado()) {
+            return $this->volver($idOrden, 'El pago con PayPal no está disponible por el momento. Puedes pagar por depósito y subir tu comprobante.');
+        }
+
+        $items = array_map(static fn ($producto) => [
+            'nombre'   => (string) ($producto['nom_producto'] ?? 'Placa especial'),
+            'sku'      => (string) ($producto['id_producto'] ?? ''),
+            'cantidad' => (int) $producto['cantidad'],
+            'precio'   => (float) $producto['precio_unitario'],
+        ], $datos['productos']);
+
+        try {
+            $resultado = $paypal->crearOrdenPedido(
+                $idOrden,
+                $items,
+                (float) $orden['envio'],
+                (float) $orden['total'],
+                'carrito/success?id_orden=' . $idOrden,
+                'compras/productos/' . $idOrden . '?pago=cancelado'
+            );
+        } catch (\Throwable $e) {
+            log_message('error', 'PayPal (pago posterior) orden ' . $idOrden . ': ' . $e->getMessage());
+            return $this->volver($idOrden, 'No pudimos conectar con PayPal, intenta de nuevo en unos minutos.');
+        }
+
+        return redirect()->to($resultado['approve_url']);
     }
 
     /** POST compras/productos/{id}/comprobante: imagen del depósito. */

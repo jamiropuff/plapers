@@ -34,6 +34,7 @@
   <link href="<?= base_url() ?>/assets/css/fonts.css" rel="stylesheet">
   <!-- Placas CSS -->
   <link href="<?= base_url() ?>/assets/css/placas.css" rel="stylesheet">
+  <link href="<?= base_url() ?>/assets/css/placa-especial.css" rel="stylesheet">
   <!-- Custom CSS -->
   <link href="<?= base_url() ?>/admin/dist/css/custom.css" rel="stylesheet">
   <!-- HTML5 Shim and Respond.js IE8 support of HTML5 elements and media queries -->

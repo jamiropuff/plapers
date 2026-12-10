@@ -381,6 +381,11 @@ class ClientesController extends BaseController
             a.id_estatus_pedido, a.id_estatus_pago, a.id_tipo_pago,
             b.estatus_pedido, c.estatus_pago, d.tipo_pago
         ');
+        // Placas especiales: cuántas tiene la orden y cuántas siguen sin precio.
+        $tablaProductos = $db->prefixTable('t_orden_producto');
+        $condicionEspecial = "p.id_orden = a.id_orden AND p.imagen_personalizada IS NOT NULL AND p.imagen_personalizada <> ''";
+        $builder->select("(SELECT COUNT(*) FROM {$tablaProductos} p WHERE {$condicionEspecial}) AS especiales", false);
+        $builder->select("(SELECT COUNT(*) FROM {$tablaProductos} p WHERE {$condicionEspecial} AND p.precio_unitario <= 0) AS pendientes", false);
         $builder->join('cat_estatus_pedido b', 'a.id_estatus_pedido = b.id_estatus_pedido', 'left');
         $builder->join('cat_estatus_pago c', 'a.id_estatus_pago = c.id_estatus_pago', 'left');
         $builder->join('cat_tipo_pago d', 'a.id_tipo_pago = d.id_tipo_pago', 'left');

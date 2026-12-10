@@ -1,5 +1,28 @@
+<script src="<?= base_url() ?>/admin/assets/plugins/sweetalert2/sweetalert2.all.min.js"></script>
 <script>
     const baseUrl = window.location.origin + '/';
+
+    /* ==========================================================
+       Estatus con color (mismos colores que ve el cliente)
+    ========================================================== */
+    const CLASES_PAGO = {
+        1: 'bg-warning text-dark', // Sin pagar
+        2: 'bg-success',           // Pagado
+        3: 'bg-danger'             // Cancelado
+    };
+    const CLASES_PEDIDO = {
+        1: 'bg-secondary', 5: 'bg-secondary',       // Pendiente
+        2: 'bg-primary',   6: 'bg-primary',         // En producción
+        3: 'bg-info text-dark', 7: 'bg-info text-dark', // Fabricado
+        4: 'bg-dark',                               // Enviado
+        8: 'bg-success',   9: 'bg-success'          // Finalizado
+    };
+
+    const badgePago = (id, texto) =>
+        `<span class="estatus-badge ${CLASES_PAGO[id] || 'bg-secondary'}">${texto ?? ''}</span>`;
+
+    const badgePedido = (id, texto) =>
+        `<span class="estatus-badge ${CLASES_PEDIDO[id] || 'bg-secondary'}">${texto ?? ''}</span>`;
     //console.log(baseUrl);
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -59,6 +82,10 @@
             console.error('Error:', error);
         }
     }
+
+    /** Estatus actual de cada orden de la tabla activas. */
+    const estadoOrdenes = {};
+    let tablaActivas = null;
 
     const listarRegistro = async (cantidad = 50) => {
         // console.log("listarRegistro");
@@ -162,22 +189,40 @@
 
             const opcionesPedido = generarOpcionesEstatusPedido(orden, sessionRol);
 
+            // Placas especiales: indicador de costo pendiente / asignado.
+            let indicadorEspecial = '';
+            if (Number(orden.Especiales) > 0) {
+                const pendientes = Number(orden.Pendientes_Cotizar) || 0;
+                indicadorEspecial = pendientes > 0
+                    ? `<br><a href="/panel/ordenes/productos/${orden.Id_Orden}" class="badge bg-warning text-dark text-decoration-none mt-1" title="Asignar costo a las placas especiales">
+                            <i class="fa-solid fa-star"></i> Especial · Por cotizar (${pendientes})
+                       </a>`
+                    : `<br><span class="badge bg-info text-dark mt-1" title="Placas especiales con costo asignado">
+                            <i class="fa-solid fa-star"></i> Especial · Cotizada
+                       </span>`;
+            }
+
+            estadoOrdenes[orden.Id_Orden] = {
+                pago: Number(orden.Id_Estatus_Pago),
+                pedido: Number(orden.Id_Estatus_Pedido)
+            };
+
             contenido += `
-                <tr>
+                <tr data-orden="${orden.Id_Orden}">
                     <td>${i++}</td>
-                    <td>${orden.Id_Orden}</td>
+                    <td>${orden.Id_Orden}${indicadorEspecial}</td>
                     <td>${orden.Nombre} ${orden.Paterno} ${orden.Materno}</td>
                     <td class="text-center">${orden.Tipo_Pago}<br> ${comprobante_pago_thumb} ${modal}</td>
                     <td>${situacion_fiscal}</td>
                     <td>${envio_domicilio}</td>
                     <td class="text-center">
-                        <div id="resultEstatusPago_${orden.Id_Orden}">${orden.Estatus_Pago}</div>
+                        <div data-pago-orden="${orden.Id_Orden}">${badgePago(orden.Id_Estatus_Pago, orden.Estatus_Pago)}</div>
                     </td>
                     <td class="text-center">
-                        <div id="resultEstatusPedido_${orden.Id_Orden}">${orden.Estatus_Pedido}</div>
+                        <div data-pedido-orden="${orden.Id_Orden}">${badgePedido(orden.Id_Estatus_Pedido, orden.Estatus_Pedido)}</div>
                     </td>
                     <td class="text-center">${orden.Fecha_Pedido}</td>
-                    <td class="text-center">${fecha_produccion}</td>
+                    <td class="text-center" data-produccion-orden="${orden.Id_Orden}">${fecha_produccion}</td>
                     <td class="text-center"><a href="/panel/ordenes/productos/${orden.Id_Orden}"><i class="fa-solid fa-eye fa-2x"></i></a></td>
                     <td class="text-center"><a href="/panel/ordenes/orden/${orden.Id_Orden}"><i class="fa-regular fa-file-lines fa-2x"></i></a></td>
 
@@ -186,26 +231,28 @@
                         ? `
                             <td>
                                 <select 
-                                    id="id_estatus_pago_${orden.Id_Orden}" 
                                     class="form-select form-select-sm"
-                                    onchange="cambiar_pago(${orden.Id_Orden}, this.value)">
+                                    onchange="cambiarEstatusPago(${orden.Id_Orden}, this)">
                                     ${optionsEstatusPago}
                                 </select>
                             </td>
                         `
-                        : ''
+                        : '<td class="text-center text-muted">—</td>'
                     }
 
                     <td>
                         <select 
-                            id="id_estatus_pedido_${orden.Id_Orden}" 
                             class="form-select form-select-sm"
-                            onchange="pedidoModal(${orden.Id_Orden}, this.value, ${orden.Id_Estatus_Pago})">
+                            onchange="cambiarEstatusPedido(${orden.Id_Orden}, this)">
                             ${opcionesPedido}
                         </select>
                     </td>
 
-                    <td class="text-center"><i class="fa-solid fa-file-export fa-2x"></i></td>
+                    <td class="text-center">
+                        <a href="/panel/ordenes/excel/${orden.Id_Orden}" title="Descargar Excel de la orden #${orden.Id_Orden}">
+                            <i class="fa-solid fa-file-excel fa-2x text-success"></i>
+                        </a>
+                    </td>
                 </tr>
             `;
         }
@@ -355,6 +402,8 @@
             .buttons()
             .container()
             .appendTo("#tablaRegistros_wrapper .col-md-6:eq(0)");
+
+        tablaActivas = $("#tablaRegistros").DataTable();
     };
 
     const obtenerOrdenesFinalizadas = async (rangoFechaInicio, rangoFechaFin) => {
@@ -422,15 +471,19 @@
                 <td class="text-center">${orden.tipo_pago}</td>
                 <td class="text-center"><i class="fa-solid fa-file-pdf fa-2x"></i></td>
                 <td class="text-center">${orden.id_tipo_envio == 1 ? 'SI' : 'NO'}</td>
-                <td class="text-center">${orden.estatus_pago}</td>
-                <td class="text-center">${orden.estatus_pedido}</td>
+                <td class="text-center">${badgePago(orden.id_estatus_pago, orden.estatus_pago)}</td>
+                <td class="text-center">${badgePedido(orden.id_estatus_pedido, orden.estatus_pedido)}</td>
                 <td class="text-center">${orden.fecha_pedido}</td>
                 <td class="text-center">${orden.fecha_produccion}</td>
                 <td class="text-center"><i class="fa-solid fa-eye fa-2x"></i></td>
                 <td class="text-center"><i class="fa-regular fa-file-lines fa-2x"></i></td>
                 <td><select></select></td>
                 <td><select></select></td>
-                <td class="text-center"><i class="fa-solid fa-file-export fa-2x"></i></td>
+                <td class="text-center">
+                    <a href="/panel/ordenes/excel/${orden.id_orden}" title="Descargar Excel de la orden #${orden.id_orden}">
+                        <i class="fa-solid fa-file-excel fa-2x text-success"></i>
+                    </a>
+                </td>
             </tr>
         `).join('')}
         </tbody>
@@ -648,15 +701,19 @@
                 <td class="text-center">${orden.tipo_pago}</td>
                 <td class="text-center"><i class="fa-solid fa-file-pdf fa-2x"></i></td>
                 <td class="text-center">${orden.id_tipo_envio == 1 ? 'SI' : 'NO'}</td>
-                <td class="text-center">${orden.estatus_pago}</td>
-                <td class="text-center">${orden.estatus_pedido}</td>
+                <td class="text-center">${badgePago(orden.id_estatus_pago, orden.estatus_pago)}</td>
+                <td class="text-center">${badgePedido(orden.id_estatus_pedido, orden.estatus_pedido)}</td>
                 <td class="text-center">${orden.fecha_pedido}</td>
                 <td class="text-center">${orden.fecha_produccion || ''}</td>
                 <td class="text-center"><i class="fa-solid fa-eye fa-2x"></i></td>
                 <td class="text-center"><i class="fa-regular fa-file-lines fa-2x"></i></td>
                 <td><select></select></td>
                 <td><select></select></td>
-                <td class="text-center"><i class="fa-solid fa-file-export fa-2x"></i></td>
+                <td class="text-center">
+                    <a href="/panel/ordenes/excel/${orden.id_orden}" title="Descargar Excel de la orden #${orden.id_orden}">
+                        <i class="fa-solid fa-file-excel fa-2x text-success"></i>
+                    </a>
+                </td>
             </tr>
         `).join('')}
         </tbody>
@@ -806,5 +863,304 @@
       .container()
       .appendTo("#tablaRegistros_wrapper .col-md-6:eq(0)");
     };
+
+    /* ==========================================================
+       CAMBIO DE ESTATUS (pago / pedido) en órdenes activas
+    ========================================================== */
+    const ESTATUS_PRODUCCION = [2, 6];
+    const ESTATUS_FABRICADO = [3, 7];
+    const ESTATUS_PENDIENTE = [1, 5];
+    const ESTATUS_ENVIADO = 4;
+
+    const escaparHtml = (valor) => String(valor ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[c]);
+
+    const fechaLocal = (dias = 0) => {
+        const d = new Date();
+        d.setDate(d.getDate() + dias);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    const pedirJSON = async (url, opciones = {}) => {
+        const respuesta = await fetch(url, {
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            ...opciones
+        });
+        const datos = await respuesta.json().catch(() => ({ ok: false, msg: 'Respuesta inválida del servidor.' }));
+        if (!respuesta.ok || !datos.ok) {
+            throw new Error(datos.msg || 'Ocurrió un error, intenta de nuevo.');
+        }
+        return datos;
+    };
+
+    const borradorCorreo = async (tipo, idOrden, idEstatus) => {
+        const params = new URLSearchParams({ tipo, id_orden: idOrden, id_estatus: idEstatus });
+        const r = await pedirJSON('/panel/ordenes/estatus/correo?' + params.toString());
+        return r.correo;
+    };
+
+    /**
+     * Modal para confirmar el cambio. Si hay correo, muestra asunto y mensaje
+     * editables y la casilla "Enviar correo al cliente".
+     * enviar(datos: FormData) hace el POST; regresa la respuesta o lanza error.
+     */
+    const modalCambioEstatus = async ({ titulo, descripcion, correo, conFecha = false, conGuia = false, icono = 'question', enviar }) => {
+        let html = `<div class="text-start">`;
+        if (descripcion) {
+            html += `<p class="mb-3">${descripcion}</p>`;
+        }
+        if (conFecha) {
+            html += `
+                <label class="form-label fw-bold" for="estFechaEntrega">Fecha de entrega por parte de producción</label>
+                <input type="date" id="estFechaEntrega" class="form-control mb-3" min="${fechaLocal(1)}">`;
+        }
+        if (correo) {
+            html += `
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="estEnviarCorreo" checked>
+                    <label class="form-check-label fw-bold" for="estEnviarCorreo">Enviar correo al cliente</label>
+                    <span class="small text-muted ms-1">${escaparHtml(correo.para || '')}</span>
+                </div>`;
+            if (conGuia) {
+                html += `
+                    <label class="form-label fw-bold" for="estGuia">Número(s) de guía</label>
+                    <input id="estGuia" class="form-control mb-3" maxlength="200" placeholder="Se agrega al mensaje automáticamente">`;
+            }
+            html += `
+                <label class="form-label fw-bold" for="estAsunto">Asunto</label>
+                <input id="estAsunto" class="form-control mb-3" maxlength="200" value="${escaparHtml(correo.asunto)}">
+                <label class="form-label fw-bold" for="estMensaje">Mensaje</label>
+                <textarea id="estMensaje" class="form-control" rows="10" maxlength="5000">${escaparHtml(correo.mensaje)}</textarea>`;
+        }
+        html += `</div>`;
+
+        const resultado = await Swal.fire({
+            title: titulo,
+            icon: correo ? undefined : icono,
+            width: correo ? 720 : undefined,
+            html,
+            showCancelButton: true,
+            confirmButtonText: 'Guardar',
+            cancelButtonText: 'Cerrar',
+            showLoaderOnConfirm: true,
+            allowOutsideClick: () => !Swal.isLoading(),
+            didOpen: () => {
+                const guia = document.getElementById('estGuia');
+                const mensaje = document.getElementById('estMensaje');
+                const enviarCorreo = document.getElementById('estEnviarCorreo');
+
+                // La guía se escribe en la línea "Número(s) de guía:" del mensaje.
+                if (guia && mensaje) {
+                    const patron = /(N[úu]mero\(s\) de gu[íi]a:)[^\n]*/i;
+                    if (!patron.test(mensaje.value)) {
+                        mensaje.value = 'Número(s) de guía: \n\n' + mensaje.value;
+                    }
+                    guia.addEventListener('input', () => {
+                        mensaje.value = mensaje.value.replace(patron, (_, etiqueta) => `${etiqueta} ${guia.value.trim()}`);
+                    });
+                }
+
+                // Sin correo, el asunto y la guía no hacen falta.
+                enviarCorreo?.addEventListener('change', () => {
+                    ['estAsunto', 'estGuia'].forEach(id => {
+                        const campo = document.getElementById(id);
+                        if (campo) campo.disabled = !enviarCorreo.checked;
+                    });
+                });
+            },
+            preConfirm: async () => {
+                const datos = new FormData();
+
+                if (conFecha) {
+                    const fecha = document.getElementById('estFechaEntrega').value;
+                    if (!fecha) {
+                        Swal.showValidationMessage('Captura la fecha de entrega de producción.');
+                        return false;
+                    }
+                    if (fecha <= fechaLocal()) {
+                        Swal.showValidationMessage('La fecha de entrega debe ser posterior a hoy.');
+                        return false;
+                    }
+                    datos.set('fecha_entrega', fecha);
+                }
+
+                if (correo) {
+                    const enviarCorreo = document.getElementById('estEnviarCorreo').checked;
+                    const asunto = document.getElementById('estAsunto').value.trim();
+                    const mensaje = document.getElementById('estMensaje').value.trim();
+                    const guia = document.getElementById('estGuia');
+
+                    if (enviarCorreo && (!asunto || !mensaje)) {
+                        Swal.showValidationMessage('El asunto y el mensaje son obligatorios para enviar el correo.');
+                        return false;
+                    }
+                    if (enviarCorreo && guia && !guia.value.trim()) {
+                        Swal.showValidationMessage('Captura el número de guía del envío.');
+                        return false;
+                    }
+
+                    datos.set('enviar_correo', enviarCorreo ? '1' : '0');
+                    datos.set('asunto', asunto);
+                    datos.set('mensaje', mensaje);
+                }
+
+                try {
+                    return await enviar(datos);
+                } catch (error) {
+                    Swal.showValidationMessage(error.message);
+                    return false;
+                }
+            }
+        });
+
+        return resultado.isConfirmed ? resultado.value : null;
+    };
+
+    /** Mensaje final, con el resultado del correo si se envió. */
+    const avisoResultado = (r) => {
+        if (r.correo && Number(r.correo.Status) !== 1) {
+            Swal.fire('Estatus actualizado', `${r.msg}<br><br><strong>Correo:</strong> ${escaparHtml(r.correo.Msg)}`, 'warning');
+            return;
+        }
+        Swal.fire({
+            icon: 'success',
+            title: 'Estatus actualizado',
+            html: r.msg + (r.correo ? `<br><small>${escaparHtml(r.correo.Msg)}</small>` : ''),
+            timer: r.correo ? 2600 : 1600,
+            showConfirmButton: false
+        });
+    };
+
+    const pintarEnFilas = (selector, html) => {
+        document.querySelectorAll(selector).forEach(el => { el.innerHTML = html; });
+    };
+
+    const quitarFila = (idOrden) => {
+        const fila = document.querySelector(`#tablaRegistros tbody tr[data-orden="${idOrden}"]`);
+        if (fila && tablaActivas) {
+            tablaActivas.row(fila).remove().draw(false);
+        }
+        delete estadoOrdenes[idOrden];
+    };
+
+    const refrescarFila = (idOrden) => {
+        const fila = document.querySelector(`#tablaRegistros tbody tr[data-orden="${idOrden}"]`);
+        if (fila && tablaActivas) {
+            tablaActivas.row(fila).invalidate('dom');
+        }
+    };
+
+    async function cambiarEstatusPago(idOrden, select) {
+        const idEstatus = Number(select.value);
+        const nombre = select.options[select.selectedIndex]?.text.trim() || '';
+        select.value = '0';
+        if (!idEstatus) return;
+
+        const estado = estadoOrdenes[idOrden] || {};
+        if (estado.pago === idEstatus) {
+            Swal.fire('Sin cambios', `La orden #${idOrden} ya está como "${nombre}".`, 'info');
+            return;
+        }
+
+        let correo = null;
+        try {
+            correo = await borradorCorreo('pago', idOrden, idEstatus);
+        } catch (error) {
+            Swal.fire('No disponible', error.message, 'error');
+            return;
+        }
+
+        const descripciones = {
+            1: `La orden #${idOrden} quedará como <strong>Sin pagar</strong>.`,
+            2: `La orden #${idOrden} quedará como <strong>Pagada</strong>.`,
+            3: `La orden #${idOrden} quedará <strong>Cancelada</strong> y pasará a Órdenes Canceladas.`
+        };
+
+        const r = await modalCambioEstatus({
+            titulo: `Estatus de pago: ${nombre}`,
+            descripcion: descripciones[idEstatus],
+            correo,
+            icono: idEstatus === 3 ? 'warning' : 'question',
+            enviar: (datos) => {
+                datos.set('id_orden', idOrden);
+                datos.set('id_estatus_pago', idEstatus);
+                return pedirJSON('/panel/ordenes/estatus/pago', { method: 'POST', body: datos });
+            }
+        });
+        if (!r) return;
+
+        if (r.sale_de_activas) {
+            quitarFila(idOrden);
+        } else {
+            estadoOrdenes[idOrden] = { ...estado, pago: Number(r.id_estatus_pago) };
+            pintarEnFilas(`[data-pago-orden="${idOrden}"]`, badgePago(r.id_estatus_pago, r.estatus_pago));
+            refrescarFila(idOrden);
+        }
+        avisoResultado(r);
+    }
+
+    async function cambiarEstatusPedido(idOrden, select) {
+        const idEstatus = Number(select.value);
+        const nombre = select.options[select.selectedIndex]?.text.trim() || '';
+        select.value = '0';
+        if (!idEstatus) return;
+
+        const estado = estadoOrdenes[idOrden] || {};
+        if (estado.pago !== 2) {
+            Swal.fire('Orden sin pagar', 'La orden debe estar PAGADA para modificar el estatus del pedido.', 'warning');
+            return;
+        }
+        if (estado.pedido === idEstatus) {
+            Swal.fire('Sin cambios', `El pedido #${idOrden} ya está como "${nombre}".`, 'info');
+            return;
+        }
+
+        const sinCorreo = ESTATUS_FABRICADO.includes(idEstatus) || ESTATUS_PENDIENTE.includes(idEstatus);
+        let correo = null;
+        if (!sinCorreo) {
+            try {
+                correo = await borradorCorreo('pedido', idOrden, idEstatus);
+            } catch (error) {
+                Swal.fire('No disponible', error.message, 'error');
+                return;
+            }
+        }
+
+        const titulos = {
+            2: 'Modificar pedido a En Producción',
+            6: 'Modificar pedido a En Producción',
+            4: 'Pedido enviado: número de guía y correo',
+            8: 'Pedido finalizado',
+            9: 'Pedido finalizado'
+        };
+
+        const r = await modalCambioEstatus({
+            titulo: titulos[idEstatus] || `Estatus del pedido: ${nombre}`,
+            descripcion: sinCorreo ? `El pedido #${idOrden} quedará como <strong>${escaparHtml(nombre)}</strong>.` : '',
+            correo,
+            conFecha: ESTATUS_PRODUCCION.includes(idEstatus),
+            conGuia: idEstatus === ESTATUS_ENVIADO,
+            enviar: (datos) => {
+                datos.set('id_orden', idOrden);
+                datos.set('id_estatus_pedido', idEstatus);
+                return pedirJSON('/panel/ordenes/estatus/pedido', { method: 'POST', body: datos });
+            }
+        });
+        if (!r) return;
+
+        if (r.sale_de_activas) {
+            quitarFila(idOrden);
+        } else {
+            estadoOrdenes[idOrden] = { ...estado, pedido: Number(r.id_estatus_pedido) };
+            pintarEnFilas(`[data-pedido-orden="${idOrden}"]`, badgePedido(r.id_estatus_pedido, r.estatus_pedido));
+            if (r.fecha_produccion) {
+                pintarEnFilas(`[data-produccion-orden="${idOrden}"]`, r.fecha_produccion);
+            }
+            refrescarFila(idOrden);
+        }
+        avisoResultado(r);
+    }
 
 </script>

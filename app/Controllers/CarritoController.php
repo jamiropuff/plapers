@@ -75,9 +75,10 @@ class CarritoController extends BaseController
 
         $tipoUsuario = $this->tipoUsuarioSesion();
         $idTipoEnvio = (int) $this->request->getPost('id_tipo_envio');
+        $placasEspeciales = max(0, (int) $this->request->getPost('placas_especiales'));
 
         try {
-            $cotizacion = $this->catalogosModel->cotizarCarrito($productos, $tipoUsuario, $idTipoEnvio);
+            $cotizacion = $this->catalogosModel->cotizarCarrito($productos, $tipoUsuario, $idTipoEnvio, $placasEspeciales);
         } catch (\Throwable $e) {
             return $this->response->setStatusCode(400)->setJSON([
                 'Code' => 400,
@@ -157,21 +158,6 @@ class CarritoController extends BaseController
     }
 
     /**
-     * URL pública absoluta para PayPal (return, cancel y notify).
-     * PayPal no sigue redirecciones, por eso se usa PAYPAL_BASE_URL (https, sin barra final)
-     * cuando está definida en .env.
-     */
-    private function urlPaypal(string $ruta): string
-    {
-        $base = trim((string) env('PAYPAL_BASE_URL', ''));
-        if ($base === '') {
-            $base = base_url();
-        }
-
-        return rtrim($base, '/') . '/' . ltrim($ruta, '/');
-    }
-
-    /**
      * Mueve la constancia temporal del checkout a uploads/constancias/c{id_orden}_{YmdHis}.ext
      * y la registra en la orden.
      */
@@ -222,74 +208,21 @@ class CarritoController extends BaseController
      */
     private function crearOrdenPaypal(\App\Libraries\PaypalRest $paypalRest, int $idOrden, array $detalle, float $envio, float $total): array
     {
-        $moneda = strtoupper(trim((string) env('PAYPAL_CURRENCY', 'MXN')));
-        $formato = static fn ($valor) => number_format((float) $valor, 2, '.', '');
+        $items = array_map(static fn ($registro) => [
+            'nombre'   => (string) ($registro['producto']['nom_producto'] ?? 'Placa personalizada'),
+            'sku'      => (string) ($registro['producto']['id_producto'] ?? ''),
+            'cantidad' => (int) $registro['cantidad'],
+            'precio'   => (float) $registro['precio_unitario'],
+        ], $detalle);
 
-        $items = [];
-        $sumaItems = 0.0;
-
-        foreach ($detalle as $registro) {
-            $producto = $registro['producto'];
-            $precio = round((float) $registro['precio_unitario'], 2);
-            $cantidad = (int) $registro['cantidad'];
-
-            $items[] = [
-                'name'        => mb_substr((string) ($producto['nom_producto'] ?? 'Placa personalizada'), 0, 127),
-                'sku'         => (string) ($producto['id_producto'] ?? ''),
-                'quantity'    => (string) $cantidad,
-                'unit_amount' => ['currency_code' => $moneda, 'value' => $formato($precio)],
-                'category'    => 'PHYSICAL_GOODS',
-            ];
-
-            $sumaItems += $precio * $cantidad;
-        }
-
-        $sumaItems = round($sumaItems, 2);
-
-        $unidad = [
-            'reference_id' => 'PLAPERS-' . $idOrden,
-            'custom_id'    => (string) $idOrden,
-            'description'  => 'Plapers - Pedido #' . $idOrden,
-            'amount'       => ['currency_code' => $moneda, 'value' => $formato($total)],
-        ];
-
-        // El desglose solo se manda si cuadra exacto con el total (PayPal lo exige).
-        if (abs($sumaItems + $envio - $total) < 0.005) {
-            $unidad['amount']['breakdown'] = [
-                'item_total' => ['currency_code' => $moneda, 'value' => $formato($sumaItems)],
-                'shipping'   => ['currency_code' => $moneda, 'value' => $formato($envio)],
-            ];
-            $unidad['items'] = $items;
-        }
-
-        $orden = $paypalRest->crearOrden([
-            'intent'         => 'CAPTURE',
-            'purchase_units' => [$unidad],
-            'payment_source' => [
-                'paypal' => [
-                    'experience_context' => [
-                        'brand_name'          => 'Plapers',
-                        'locale'              => 'es-MX',
-                        'shipping_preference' => 'NO_SHIPPING',
-                        'user_action'         => 'PAY_NOW',
-                        'return_url'          => $this->urlPaypal('carrito/success?id_orden=' . $idOrden),
-                        'cancel_url'          => $this->urlPaypal('carrito/cancel?id_orden=' . $idOrden),
-                    ],
-                ],
-            ],
-        ], 'plapers-orden-' . $idOrden . '-' . bin2hex(random_bytes(4)));
-
-        $approveUrl = \App\Libraries\PaypalRest::urlAprobacion($orden);
-        if ($approveUrl === '') {
-            throw new \RuntimeException('PayPal no regresó la liga de pago.');
-        }
-
-        // verify_sign guarda el id de la orden de PayPal para validar el regreso (token).
-        \Config\Database::connect()->table('plap_t_orden')
-            ->where('id_orden', $idOrden)
-            ->update(['verify_sign' => $orden['id']]);
-
-        return ['order_id' => $orden['id'], 'approve_url' => $approveUrl];
+        return $paypalRest->crearOrdenPedido(
+            $idOrden,
+            $items,
+            $envio,
+            $total,
+            'carrito/success?id_orden=' . $idOrden,
+            'carrito/cancel?id_orden=' . $idOrden
+        );
     }
 
     /** Registra la orden (plap_t_orden) y regresa su id. */
@@ -500,7 +433,8 @@ class CarritoController extends BaseController
                 $cotizacion = $this->catalogosModel->cotizarCarrito(
                     $productosNormales,
                     $tipoUsuario,
-                    $idTipoEnvio
+                    $idTipoEnvio,
+                    $hayEspeciales ? array_sum(array_map(static fn ($i) => max(0, (int) ($i['cantidad'] ?? 0)), $productosEspeciales)) : 0
                 );
 
                 $detalle = $cotizacion['detalle'];
@@ -511,6 +445,14 @@ class CarritoController extends BaseController
             }
 
             $detalleEspecial = $hayEspeciales ? $this->detalleEspeciales($productosEspeciales) : [];
+
+            // Envío en paquetes de 20 contando normales + especiales.
+            // Orden mixta: la orden normal cobra todo el envío y la especial va en 0.
+            // Solo especiales: la orden especial guarda su envío (se paga al cotizarse).
+            $placasEspeciales = array_sum(array_column($detalleEspecial, 'cantidad'));
+            $envioEspecial = $hayNormales
+                ? 0.0
+                : \App\Models\CatalogosModel::costoEnvio($placasEspeciales, $idTipoEnvio);
 
             // 8. Obtener el token y preparar registro
             $idEstatusPago = 1;   // Sin pagar
@@ -539,11 +481,11 @@ class CarritoController extends BaseController
                 $this->registrarRenglones($token, $idOrden, $detalle);
             }
 
-            // Orden de placas especiales: depósito, importes en 0 (por cotizar).
+            // Orden de placas especiales: depósito, total en 0 (por cotizar).
             if ($hayEspeciales) {
                 $idOrdenEspecial = $this->registrarOrden(
                     $token, 2, $idEstatusPago, $idTipoEnvio, $idEstatusPedido,
-                    0, 0, 0, 0,
+                    0, 0, $envioEspecial, 0,
                     $idDireccion, $idFacturacion, $notas, $idUso
                 );
                 $this->registrarRenglones($token, $idOrdenEspecial, $detalleEspecial);

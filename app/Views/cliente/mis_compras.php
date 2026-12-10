@@ -62,6 +62,11 @@
                                     </thead>
                                     <tbody>
                                         <?php foreach ($ordenes as $orden): ?>
+                                            <?php
+                                            $porCotizar = (int) ($orden->pendientes ?? 0) > 0;
+                                            $listaParaPagar = (int) ($orden->especiales ?? 0) > 0 && !$porCotizar
+                                                && (float) $orden->total > 0 && (int) $orden->id_estatus_pago === 1;
+                                            ?>
                                             <tr class="border-secondary">
                                                 <td class="ps-4 fw-bold text-primary">#<?= esc($orden->id_orden) ?></td>
                                                 <td class="small text-white-50"><?= esc($orden->fecha_pedido ? date('d/m/Y', strtotime($orden->fecha_pedido)) : 'N/A') ?></td>
@@ -79,11 +84,22 @@
                                                         <span class="badge bg-warning text-dark">Pendiente</span>
                                                     <?php endif; ?>
                                                 </td>
-                                                <td class="fw-bold"><?= (float)($orden->total ?? 0) > 0 ? '$' . number_format((float) $orden->total, 2) . ' MXN' : '<span class="especial-precio">Por cotizar</span>' ?></td>
+                                                <td class="fw-bold"><?= $porCotizar ? '<span class="especial-precio">Por cotizar</span>' : '$' . number_format((float) $orden->total, 2) . ' MXN' ?></td>
                                                 <td class="text-center">
-                                                    <a href="<?= base_url('compras/productos/' . (int) $orden->id_orden) ?>" class="btn btn-sm btn-outline-light">
-                                                        <i class="fa-solid fa-file-arrow-up me-1"></i> Ver pedido
-                                                    </a>
+                                                    <?php if ($listaParaPagar): ?>
+                                                        <div class="d-flex flex-column gap-1 align-items-center">
+                                                            <a href="<?= base_url('compras/productos/' . (int) $orden->id_orden) ?>" class="btn btn-sm btn-outline-light">
+                                                                <i class="fa-solid fa-file-arrow-up me-1"></i> Subir comprobante
+                                                            </a>
+                                                            <a href="<?= base_url('compras/pagar/' . (int) $orden->id_orden) ?>" class="btn btn-sm btn-warning fw-bold">
+                                                                <i class="fa-brands fa-paypal me-1"></i> Pagar en línea
+                                                            </a>
+                                                        </div>
+                                                    <?php else: ?>
+                                                        <a href="<?= base_url('compras/productos/' . (int) $orden->id_orden) ?>" class="btn btn-sm btn-outline-light">
+                                                            <i class="fa-solid fa-file-arrow-up me-1"></i> Ver pedido
+                                                        </a>
+                                                    <?php endif; ?>
                                                 </td>
                                                 <td class="text-center">
                                                     <a href="<?= base_url('compras/orden/' . (int) $orden->id_orden) ?>" class="btn btn-sm btn-outline-light">

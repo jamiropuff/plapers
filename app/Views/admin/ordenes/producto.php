@@ -11,6 +11,14 @@ $direccion_facturacion = $Productos['Direccion_Facturacion'];
 $uso_cfdi = $Productos['Uso_Cfdi'];
 $productos = $Productos['Orden_Productos'];
 
+// Placas especiales (precio por cotizar)
+$cotizacion = $Cotizacion ?? ['especiales' => 0, 'pendientes' => 0];
+$envioManual = !empty($EnvioManual);
+$idOrdenActual = (int) ($orden[0]['id_orden'] ?? 0);
+$ordenEditable = (int) ($orden[0]['id_estatus_pago'] ?? 0) === 1;
+$fechaCotizacion = $orden[0]['fecha_cotizacion'] ?? null;
+$moneda = static fn($valor) => '$' . number_format((float) $valor, 2);
+
 //echo "<pre>", var_dump($productos), "</pre>";
 ?>
 <div class="container">
@@ -221,6 +229,8 @@ and will not be executed when the code is run. */
                     $claseL3 = "ff-tipo-" . $fuente_linea3 . " posicion-" . $id_posicion . " personaliza-" . $caracteres_linea3 . " letra-color-" . $id_color . " linea-3";
 
                     $acabado = $producto['id_terminado'];
+                    $imagenEspecial = trim((string) ($producto['imagen_personalizada'] ?? ''));
+                    $esEspecial = $imagenEspecial !== '';
                     // $acabado = 1;
 
                     //echo "acabado: ".$acabado."<br>";
@@ -250,9 +260,47 @@ and will not be executed when the code is run. */
                                 <?php } ?>
                                 <div class="imgs-zoom-area" style="position: relative; top:0; left: 0; width: 100%;">
                                     <img class="placa--img" id="zoom_03" src="<?= $producto['foto'] ?>" alt style="position: relative; top:0; left: 0;" />
+                                    <?php if ($esEspecial) { ?>
+                                        <img class="placa-especial-fondo" src="<?= base_url('placas/especial/imagen/' . rawurlencode($imagenEspecial)) ?>" alt="Diseño del cliente" />
+                                        <div class="placa-especial-barrenos"><span></span><span></span><span></span><span></span></div>
+                                    <?php } ?>
                                     <img src="<?= base_url() ?>/<?php echo $img_acabado; ?>" style="position: absolute; top:0; left: 0; width:100%; height:100%;" />
                                 </div>
                             </div>
+
+                            <?php if ($esEspecial) { ?>
+                                <!-- Costo de la placa especial -->
+                                <div class="col-md-7 col-sm-7 col-xs-12">
+                                    <div class="card border-warning especial-costo" data-id-orden-producto="<?= (int) $id_orden_producto ?>" data-cantidad="<?= (int) $producto['cantidad'] ?>">
+                                        <div class="card-header bg-warning">
+                                            <h4 class="mb-0 text-white">Placa especial · Costo</h4>
+                                        </div>
+                                        <div class="card-body">
+                                            <p class="mb-2">
+                                                <a href="<?= base_url('placas/especial/imagen/' . rawurlencode($imagenEspecial)) ?>" target="_blank" rel="noopener">
+                                                    <i class="fa-solid fa-image me-1"></i> Ver imagen original del cliente
+                                                </a>
+                                            </p>
+                                            <label class="form-label fw-bold" for="precio_<?= (int) $id_orden_producto ?>">Precio unitario (IVA incluido)</label>
+                                            <div class="input-group mb-2" style="max-width: 320px;">
+                                                <span class="input-group-text">$</span>
+                                                <input type="number" min="0.01" step="0.01" class="form-control especial-precio-input"
+                                                    id="precio_<?= (int) $id_orden_producto ?>"
+                                                    value="<?= (float) $producto['precio_unitario'] > 0 ? number_format((float) $producto['precio_unitario'], 2, '.', '') : '' ?>"
+                                                    <?= $ordenEditable ? '' : 'disabled' ?>>
+                                                <button type="button" class="btn btn-primary especial-guardar" <?= $ordenEditable ? '' : 'disabled' ?>>Guardar costo</button>
+                                            </div>
+                                            <div class="small">
+                                                Cantidad: <strong><?= (int) $producto['cantidad'] ?></strong> ·
+                                                Importe: <strong class="especial-importe"><?= (float) $producto['total'] > 0 ? $moneda($producto['total']) : 'Por cotizar' ?></strong>
+                                            </div>
+                                            <?php if (!$ordenEditable) { ?>
+                                                <div class="small text-muted mt-2">La orden ya está pagada o cancelada; el costo no se puede cambiar.</div>
+                                            <?php } ?>
+                                        </div>
+                                    </div>
+                                </div>
+                            <?php } ?>
                         </div>
                     </div>
 
@@ -320,7 +368,51 @@ and will not be executed when the code is run. */
                     </div>
                 <?php } ?>
 
-                
+                <?php if ($cotizacion['especiales'] > 0) { ?>
+                    <!-- Resumen de la cotización de placas especiales -->
+                    <div class="card-body" id="resumenCotizacion" data-id-orden="<?= $idOrdenActual ?>">
+                        <div class="row justify-content-end">
+                            <div class="col-md-6 col-lg-5">
+                                <div class="card border-dark">
+                                    <div class="card-header bg-dark">
+                                        <h4 class="mb-0 text-white">Total de la orden</h4>
+                                    </div>
+                                    <div class="card-body">
+                                        <table class="table mb-3">
+                                            <tr><td>Subtotal</td><td class="text-end" id="cotSubtotal"><?= $moneda($orden[0]['subtotal'] ?? 0) ?></td></tr>
+                                            <tr><td>IVA</td><td class="text-end" id="cotIva"><?= $moneda($orden[0]['iva'] ?? 0) ?></td></tr>
+                                            <tr>
+                                                <td>Envío</td>
+                                                <td class="text-end">
+                                                    <?php if ($envioManual && $ordenEditable) { ?>
+                                                        <input type="number" min="0" step="0.01" class="form-control form-control-sm text-end d-inline-block" style="max-width: 140px;" id="cotEnvioManual" value="<?= number_format((float) ($orden[0]['envio'] ?? 0), 2, '.', '') ?>">
+                                                        <div class="small text-muted">Se guarda junto con el costo de una placa.</div>
+                                                    <?php } else { ?>
+                                                        <span id="cotEnvio"><?= $moneda($orden[0]['envio'] ?? 0) ?></span>
+                                                    <?php } ?>
+                                                </td>
+                                            </tr>
+                                            <tr><td class="fw-bold">Total a pagar</td><td class="text-end fw-bold" id="cotTotal"><?= (float) ($orden[0]['total'] ?? 0) > 0 ? $moneda($orden[0]['total']) . ' MXN' : 'Por cotizar' ?></td></tr>
+                                        </table>
+
+                                        <div id="cotPendientes" class="alert alert-warning py-2 <?= $cotizacion['pendientes'] > 0 ? '' : 'd-none' ?>">
+                                            Faltan <strong id="cotPendientesNum"><?= (int) $cotizacion['pendientes'] ?></strong> placa(s) por cotizar.
+                                        </div>
+
+                                        <div id="cotCorreo" class="<?= $cotizacion['pendientes'] > 0 ? 'd-none' : '' ?>">
+                                            <button type="button" class="btn btn-success w-100" id="btnCorreoCotizacion">
+                                                <i class="fa-solid fa-envelope me-1"></i> Enviar Correo con Total a pagar
+                                            </button>
+                                            <div class="small text-muted mt-2" id="cotUltimoEnvio">
+                                                <?= $fechaCotizacion ? 'Último envío: ' . esc($fechaCotizacion) : 'Correo no enviado' ?>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                <?php } ?>
 
             </div>
         </div>

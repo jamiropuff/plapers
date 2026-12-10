@@ -73,6 +73,7 @@ $routes->group('', ['filter' => 'authCliente:2'], static function ($routes) {
     $routes->post('compras/productos/(:num)/constancia', 'ComprasController::subirConstancia/$1');
     $routes->post('compras/productos/(:num)/resena', 'ComprasController::guardarResena/$1');
     $routes->get('compras/archivo/(:num)/(comprobante|constancia)', 'ComprasController::archivo/$1/$2');
+    $routes->get('compras/pagar/(:num)', 'ComprasController::pagar/$1');
 
     // Mis direcciones
     $routes->get('mis-direcciones', 'ClientesController::mis_direcciones');
@@ -181,6 +182,15 @@ $routes->group('', [
     $routes->get('panel/ordenes/lista_activas', 'OrdenesController::ordenes_activasJSON');
     $routes->get('panel/ordenes/orden/(:num)', 'OrdenesController::orden/$1');
     $routes->get('panel/ordenes/productos/(:num)', 'OrdenesController::productos/$1');
+    // Placas especiales: costo y correo con el total a pagar
+    $routes->post('panel/ordenes/especial/precio', 'OrdenesController::guardarPrecioEspecial');
+    $routes->get('panel/ordenes/especial/correo/(:num)', 'OrdenesController::borradorCorreoCotizacion/$1');
+    $routes->post('panel/ordenes/especial/correo', 'OrdenesController::enviarCorreoCotizacion');
+    // Cambio de estatus (pago / pedido) y Excel por orden
+    $routes->get('panel/ordenes/estatus/correo', 'OrdenesController::borradorCorreoEstatus');
+    $routes->post('panel/ordenes/estatus/pago', 'OrdenesController::cambiarEstatusPago');
+    $routes->post('panel/ordenes/estatus/pedido', 'OrdenesController::cambiarEstatusPedido');
+    $routes->get('panel/ordenes/excel/(:num)', 'OrdenesController::excel/$1');
     $routes->get('panel/ordenes/finalizadas', 'OrdenesController::ordenes_finalizadas');
     $routes->post('panel/ordenes/lista_finalizadas', 'OrdenesController::ordenes_finalizadasJSON');
     $routes->post('panel/ordenes/lista_canceladas', 'OrdenesController::ordenes_canceladasJSON');

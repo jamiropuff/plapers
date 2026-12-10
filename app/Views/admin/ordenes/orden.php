@@ -149,6 +149,7 @@ $productos = $Data['Orden_Productos'];
                                 $cantidad = 0;
                                 $precio_unitario = 0;
                                 $total = 0;
+                                $pendientesCotizar = 0;
                                 ?>
                                 <?php foreach ($productos as $producto) { ?>
                                     <?php
@@ -177,6 +178,14 @@ $productos = $Data['Orden_Productos'];
 
                                     $acabado = $producto['id_terminado'];
 
+                                    // Placa especial: diseño del cliente sobre la placa blanca.
+                                    $imagenEspecial = trim((string) ($producto['imagen_personalizada'] ?? ''));
+                                    $esEspecial = $imagenEspecial !== '';
+                                    $sinCosto = $esEspecial && (float) $producto['precio_unitario'] <= 0;
+                                    if ($sinCosto) {
+                                        $pendientesCotizar++;
+                                    }
+
                                     //echo "acabado: ".$acabado."<br>";
 
                                     if (isset($acabado) && $acabado == 1) {
@@ -203,8 +212,23 @@ $productos = $Data['Orden_Productos'];
                                     ?>
                                     <tr>
                                         <td class="text-center align-middle"><?= $x; ?></td>
-                                        <td class="text-center align-middle"><img src="<?= $producto['foto']; ?>" alt="Imagen del producto" style="max-width: 150px; max-height: 150px;"></td>
+                                        <td class="text-center align-middle">
+                                            <?php if ($esEspecial) { ?>
+                                                <a href="<?= base_url('placas/especial/imagen/' . rawurlencode($imagenEspecial)) ?>" target="_blank" rel="noopener" title="Ver imagen original del cliente">
+                                                    <div style="position: relative; width: 150px; display: inline-block;">
+                                                        <img src="<?= $producto['foto']; ?>" alt="Placa especial" style="width: 100%; display: block;">
+                                                        <img class="placa-especial-fondo" src="<?= base_url('placas/especial/imagen/' . rawurlencode($imagenEspecial)) ?>" alt="">
+                                                        <div class="placa-especial-barrenos"><span></span><span></span><span></span><span></span></div>
+                                                    </div>
+                                                </a>
+                                            <?php } else { ?>
+                                                <img src="<?= $producto['foto']; ?>" alt="Imagen del producto" style="max-width: 150px; max-height: 150px;">
+                                            <?php } ?>
+                                        </td>
                                         <td>
+                                            <?php if ($esEspecial) { ?>
+                                                <span class="badge bg-warning text-dark mb-1">PLACA ESPECIAL</span><br>
+                                            <?php } ?>
                                             <?= $producto['nom_producto']; ?><br>
                                             Categoría: <?= $producto['nom_categoria']; ?><br>
 
@@ -226,9 +250,9 @@ $productos = $Data['Orden_Productos'];
 
                                             <?php } ?>
                                         </td>
-                                        <td class="text-center align-middle fw-bold "><?= $producto['precio_unitario']; ?></td>
+                                        <td class="text-center align-middle fw-bold "><?= $sinCosto ? '<span class="text-warning">Por cotizar</span>' : $producto['precio_unitario']; ?></td>
                                         <td class="text-center align-middle"><?= $producto['cantidad']; ?></td>
-                                        <td class="text-center align-middle fw-bold "><?= $producto['total']; ?></td>
+                                        <td class="text-center align-middle fw-bold "><?= $sinCosto ? '<span class="text-warning">Por cotizar</span>' : $producto['total']; ?></td>
                                     </tr>
                                     <?php $x++; ?>
                                 <?php } ?>
@@ -294,7 +318,17 @@ $productos = $Data['Orden_Productos'];
                                         </tr>
                                         <tr class="text-danger">
                                             <td class="fw-bold">Total a pagar:</td>
-                                            <td class="fw-bold"><?php echo '$ ' . number_format($total, 2, '.', ','); ?></td>
+                                            <td class="fw-bold">
+                                                <?php if ($pendientesCotizar > 0) { ?>
+                                                    Por cotizar
+                                                    <div class="small fw-normal">
+                                                        Faltan <?= $pendientesCotizar ?> placa(s) especial(es).
+                                                        <a href="<?= base_url('panel/ordenes/productos/' . (int) $orden[0]['id_orden']) ?>">Asignar costo</a>
+                                                    </div>
+                                                <?php } else { ?>
+                                                    <?php echo '$ ' . number_format($total, 2, '.', ','); ?>
+                                                <?php } ?>
+                                            </td>
                                         </tr>
                                     </table>
                                 </div>

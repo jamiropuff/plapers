@@ -512,6 +512,7 @@ class UsuarioModel extends Model
         $email->setTo($Datos_User['Email']);
         $email->setSubject('Recibimos tu solicitud de placas especiales [# ' . $Id_Pedido . '] en PLAPERS');
         $email->setMessage($correo);
+        $email->setMailType('html');
 
         if (!$email->send(false)) {
             log_message('error', 'Correo de especiales ' . $Id_Pedido . ': ' . $email->printDebugger(['headers']));
@@ -519,6 +520,215 @@ class UsuarioModel extends Model
         }
 
         return true;
+    }
+
+    /** Tablas HTML con las cuentas para depósito bancario. */
+    public function html_datos_bancarios(): string
+    {
+        $html = '';
+
+        foreach ($this->saca_datos_bancarios() as $cuenta) {
+            $html .= '<table border="0" cellpadding="4">';
+            $html .= '<tr><td>BENEFICIARIO</td><td>' . esc($cuenta['Beneficiario']) . '</td></tr>';
+            $html .= '<tr><td>BANCO</td><td>' . esc($cuenta['Banco']) . '</td></tr>';
+            $html .= '<tr><td>NO. CUENTA</td><td>' . esc($cuenta['Cuenta']) . '</td></tr>';
+            $html .= '<tr><td>CLABE</td><td>' . esc($cuenta['CLABE']) . '</td></tr>';
+
+            if (!empty($cuenta['Sucursal'])) {
+                $html .= '<tr><td>SUCURSAL</td><td>' . esc($cuenta['Sucursal']) . '</td></tr>';
+            }
+
+            $html .= '<tr><td>NO. TARJETA DE DÉBITO</td><td>' . esc($cuenta['Tarjeta_Debito']) . '</td></tr>';
+            $html .= '</table><br><br>';
+        }
+
+        return $html;
+    }
+
+    /* ======================================================
+       COTIZACIÓN DE PLACAS ESPECIALES
+       El personal edita asunto y mensaje (texto plano); el pie con
+       el desglose, la liga al pedido y los datos bancarios es fijo.
+    ====================================================== */
+
+    /** Borrador del correo con el total a pagar. */
+    public function borrador_correo_cotizacion(int $Id_Pedido): array
+    {
+        $orden = $this->db->table('plap_t_orden')
+            ->select('id_user, total')
+            ->where('id_orden', $Id_Pedido)
+            ->get()
+            ->getRowArray();
+
+        $usuario = $orden ? $this->obtiene_usuario_por_id((int) $orden['id_user']) : null;
+        $nombre = trim((string) ($usuario['Nombres'] ?? ''));
+        $total = '$' . number_format((float) ($orden['total'] ?? 0), 2) . ' MXN';
+
+        $mensaje = 'Hola' . ($nombre !== '' ? ' ' . $nombre : '') . ',' . "\n\n"
+            . 'Ya revisamos el diseño de tus placas especiales del pedido #' . $Id_Pedido
+            . ' y el total a pagar es de ' . $total . '.' . "\n\n"
+            . 'Para que podamos fabricarlas puedes:' . "\n"
+            . '- Pagar en línea con PayPal desde nuestro sitio, en Mis Compras, dentro de tu pedido.' . "\n"
+            . '- O hacer un depósito bancario y subir tu comprobante de pago desde Mis Compras, en la orden de compra.' . "\n\n"
+            . 'Cualquier duda y/o aclaración estamos a tus órdenes.' . "\n\n"
+            . 'Muchas gracias.';
+
+        return [
+            'asunto'  => 'Total a pagar de tus placas especiales [# ' . $Id_Pedido . '] en PLAPERS',
+            'mensaje' => $mensaje,
+            'para'    => (string) ($usuario['Email'] ?? ''),
+        ];
+    }
+
+    /** Envía el correo de cotización con el texto editado por el personal. */
+    public function envia_correo_cotizacion(int $Id_Pedido, string $Asunto, string $Mensaje): array
+    {
+        $orden = $this->db->table('plap_t_orden')
+            ->select('id_user, subtotal, iva, envio, total')
+            ->where('id_orden', $Id_Pedido)
+            ->get()
+            ->getRowArray();
+
+        $usuario = $orden ? $this->obtiene_usuario_por_id((int) $orden['id_user']) : null;
+
+        if (empty($usuario['Email'])) {
+            return ['Status' => 0, 'Msg' => 'El cliente no tiene correo registrado.'];
+        }
+
+        $productos = $this->db->table('plap_t_orden_producto')
+            ->select('nom_producto, cantidad, precio_unitario, total')
+            ->where('id_orden', $Id_Pedido)
+            ->orderBy('id_orden_producto', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $moneda = static fn ($valor) => '$' . number_format((float) $valor, 2);
+        $urlPedido = base_url('compras/productos/' . $Id_Pedido);
+
+        $correo = nl2br(esc(trim($Mensaje)), false) . '<br><br>';
+
+        $correo .= '<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse">'
+            . '<tr><th>Placa</th><th>Cantidad</th><th>Precio unitario</th><th>Importe</th></tr>';
+        foreach ($productos as $producto) {
+            $correo .= '<tr><td>' . esc($producto['nom_producto']) . '</td>'
+                . '<td align="center">' . (int) $producto['cantidad'] . '</td>'
+                . '<td align="right">' . $moneda($producto['precio_unitario']) . '</td>'
+                . '<td align="right">' . $moneda($producto['total']) . '</td></tr>';
+        }
+        if ((float) $orden['envio'] > 0) {
+            $correo .= '<tr><td colspan="3" align="right">Envío</td><td align="right">' . $moneda($orden['envio']) . '</td></tr>';
+        }
+        $correo .= '<tr><td colspan="3" align="right"><strong>Total a pagar</strong></td>'
+            . '<td align="right"><strong>' . $moneda($orden['total']) . ' MXN</strong></td></tr></table><br>';
+
+        $correo .= '<a href="' . $urlPedido . '" target="_blank" '
+            . 'style="display:inline-block;padding:10px 18px;background:#0d6efd;color:#fff;text-decoration:none;border-radius:4px">'
+            . 'Ver mi pedido / pagar en línea</a><br><br>';
+
+        $correo .= 'Si prefieres depósito bancario, nuestra información es:<br><br>' . $this->html_datos_bancarios();
+
+        $email = Services::email();
+        $email->setFrom('ventas@plapers.com.mx', 'PLAPERS');
+        $email->setTo($usuario['Email']);
+        $email->setSubject(trim($Asunto));
+        $email->setMessage($correo);
+        $email->setMailType('html');
+
+        if (!$email->send(false)) {
+            log_message('error', 'Correo de cotización ' . $Id_Pedido . ': ' . strip_tags($email->printDebugger(['headers'])));
+            return ['Status' => 0, 'Msg' => 'No se pudo enviar el correo, intenta de nuevo.'];
+        }
+
+        return ['Status' => 1, 'Msg' => 'Correo enviado a ' . $usuario['Email'] . '.'];
+    }
+
+    /**
+     * Borrador (texto plano, editable en el panel) del correo por cambio de estatus.
+     * $tipo: 'pago' o 'pedido'. Regresa null si ese estatus no manda correo.
+     */
+    public function borrador_correo_estatus(int $Id_Pedido, string $tipo, int $Id_Estatus): ?array
+    {
+        $orden = $this->db->table('plap_t_orden')
+            ->select('id_user')
+            ->where('id_orden', $Id_Pedido)
+            ->get()
+            ->getRowArray();
+
+        $usuario = $orden ? $this->obtiene_usuario_por_id((int) $orden['id_user']) : null;
+        $para = (string) ($usuario['Email'] ?? '');
+
+        if ($tipo === 'pago') {
+            if ($Id_Estatus !== 2) {
+                return null;
+            }
+
+            return [
+                'asunto'  => 'Confirmación de pago del pedido [# ' . $Id_Pedido . '] en PLAPERS',
+                'mensaje' => 'Hola, te confirmamos que ya recibimos tu pedido y pago, a la brevedad estaremos ingresando tu pedido a producción.' . "\n\n"
+                    . 'Cualquier duda y/o aclaración estamos a tus órdenes.' . "\n\n"
+                    . 'Muchas gracias por tu compra.',
+                'para'    => $para,
+            ];
+        }
+
+        $asuntos = [
+            2 => 'En producción el pedido [# %d] en PLAPERS',
+            6 => 'En producción el pedido [# %d] en PLAPERS',
+            4 => 'El pedido [# %d] se ha enviado',
+            8 => 'El pedido [# %d] lo estamos cambiando como finalizado',
+            9 => 'El pedido [# %d] lo estamos cambiando como finalizado',
+        ];
+
+        if (!isset($asuntos[$Id_Estatus])) {
+            return null;
+        }
+
+        $texto = $this->db->table('plap_cat_estatus_pedido')
+            ->select('texto_correo')
+            ->where('id_estatus_pedido', $Id_Estatus)
+            ->get()
+            ->getRowArray();
+
+        return [
+            'asunto'  => sprintf($asuntos[$Id_Estatus], $Id_Pedido),
+            'mensaje' => trim(str_replace("\r\n", "\n", (string) ($texto['texto_correo'] ?? ''))),
+            'para'    => $para,
+        ];
+    }
+
+    /** Envía el correo de cambio de estatus con el texto editado por el personal. */
+    public function envia_correo_estatus(int $Id_Pedido, string $Asunto, string $Mensaje): array
+    {
+        $orden = $this->db->table('plap_t_orden')
+            ->select('id_user')
+            ->where('id_orden', $Id_Pedido)
+            ->get()
+            ->getRowArray();
+
+        $usuario = $orden ? $this->obtiene_usuario_por_id((int) $orden['id_user']) : null;
+
+        if (empty($usuario['Email'])) {
+            return ['Status' => 0, 'Msg' => 'El cliente no tiene correo registrado.'];
+        }
+
+        $correo = nl2br(esc(trim($Mensaje)), false) . '<br><br>'
+            . '<a href="' . base_url('compras/productos/' . $Id_Pedido) . '" target="_blank" '
+            . 'style="display:inline-block;padding:10px 18px;background:#0d6efd;color:#fff;text-decoration:none;border-radius:4px">'
+            . 'Ver mi pedido</a><br>';
+
+        $email = Services::email();
+        $email->setFrom('ventas@plapers.com.mx', 'PLAPERS');
+        $email->setTo($usuario['Email']);
+        $email->setSubject(trim($Asunto));
+        $email->setMessage($correo);
+        $email->setMailType('html');
+
+        if (!$email->send(false)) {
+            log_message('error', 'Correo de estatus ' . $Id_Pedido . ': ' . strip_tags($email->printDebugger(['headers'])));
+            return ['Status' => 0, 'Msg' => 'No se pudo enviar el correo.'];
+        }
+
+        return ['Status' => 1, 'Msg' => 'Correo enviado a ' . $usuario['Email'] . '.'];
     }
 
     public function envia_correo_orden($Id_User, $Id_Pedido, $Id_Tipo_Pago, $Datos_Orden)
@@ -533,22 +743,7 @@ class UsuarioModel extends Model
         // Depósito Bancario
         if ((int) $Id_Tipo_Pago === 2) {
 
-            $datos_bancarios = $this->saca_datos_bancarios();
-
-            foreach ($datos_bancarios as $cuenta) {
-                $correo .= '<table border="0" cellpadding="4">';
-                $correo .= '<tr><td>BENEFICIARIO</td><td>' . $cuenta['Beneficiario'] . '</td></tr>';
-                $correo .= '<tr><td>BANCO</td><td>' . $cuenta['Banco'] . '</td></tr>';
-                $correo .= '<tr><td>NO. CUENTA</td><td>' . $cuenta['Cuenta'] . '</td></tr>';
-                $correo .= '<tr><td>CLABE</td><td>' . $cuenta['CLABE'] . '</td></tr>';
-
-                if (!empty($cuenta['Sucursal'])) {
-                    $correo .= '<tr><td>SUCURSAL</td><td>' . $cuenta['Sucursal'] . '</td></tr>';
-                }
-
-                $correo .= '<tr><td>NO. TARJETA DE DÉBITO</td><td>' . $cuenta['Tarjeta_Debito'] . '</td></tr>';
-                $correo .= '</table><br><br>';
-            }
+            $correo .= $this->html_datos_bancarios();
 
             $correo .= 'Cualquier duda y/o aclaración estamos a tus órdenes.<br><br>';
             $correo .= 'Muchas gracias.';

@@ -124,6 +124,99 @@ class PaypalRest
         return '';
     }
 
+    /**
+     * URL pública absoluta para PayPal (return y cancel).
+     * PayPal no sigue redirecciones, por eso se usa PAYPAL_BASE_URL (https, sin barra final)
+     * cuando está definida en .env.
+     */
+    public static function urlPublica(string $ruta): string
+    {
+        $base = trim((string) env('PAYPAL_BASE_URL', ''));
+        if ($base === '') {
+            $base = base_url();
+        }
+
+        return rtrim($base, '/') . '/' . ltrim($ruta, '/');
+    }
+
+    /**
+     * Crea la orden de PayPal para un pedido de Plapers y guarda su id en
+     * plap_t_orden.verify_sign (se valida al regresar con el token).
+     *
+     * $items: [['nombre' => ..., 'sku' => ..., 'cantidad' => int, 'precio' => float], ...]
+     * $rutaRetorno / $rutaCancelar: rutas relativas del sitio.
+     * Regresa ['order_id' => ..., 'approve_url' => ...].
+     */
+    public function crearOrdenPedido(int $idOrden, array $items, float $envio, float $total, string $rutaRetorno, string $rutaCancelar): array
+    {
+        $moneda = strtoupper(trim((string) env('PAYPAL_CURRENCY', 'MXN')));
+        $formato = static fn ($valor) => number_format((float) $valor, 2, '.', '');
+
+        $lineas = [];
+        $sumaItems = 0.0;
+
+        foreach ($items as $item) {
+            $precio = round((float) $item['precio'], 2);
+            $cantidad = (int) $item['cantidad'];
+
+            $lineas[] = [
+                'name'        => mb_substr((string) ($item['nombre'] ?: 'Placa personalizada'), 0, 127),
+                'sku'         => (string) ($item['sku'] ?? ''),
+                'quantity'    => (string) $cantidad,
+                'unit_amount' => ['currency_code' => $moneda, 'value' => $formato($precio)],
+                'category'    => 'PHYSICAL_GOODS',
+            ];
+
+            $sumaItems += $precio * $cantidad;
+        }
+
+        $sumaItems = round($sumaItems, 2);
+
+        $unidad = [
+            'reference_id' => 'PLAPERS-' . $idOrden,
+            'custom_id'    => (string) $idOrden,
+            'description'  => 'Plapers - Pedido #' . $idOrden,
+            'amount'       => ['currency_code' => $moneda, 'value' => $formato($total)],
+        ];
+
+        // El desglose solo se manda si cuadra exacto con el total (PayPal lo exige).
+        if (abs($sumaItems + $envio - $total) < 0.005) {
+            $unidad['amount']['breakdown'] = [
+                'item_total' => ['currency_code' => $moneda, 'value' => $formato($sumaItems)],
+                'shipping'   => ['currency_code' => $moneda, 'value' => $formato($envio)],
+            ];
+            $unidad['items'] = $lineas;
+        }
+
+        $orden = $this->crearOrden([
+            'intent'         => 'CAPTURE',
+            'purchase_units' => [$unidad],
+            'payment_source' => [
+                'paypal' => [
+                    'experience_context' => [
+                        'brand_name'          => 'Plapers',
+                        'locale'              => 'es-MX',
+                        'shipping_preference' => 'NO_SHIPPING',
+                        'user_action'         => 'PAY_NOW',
+                        'return_url'          => self::urlPublica($rutaRetorno),
+                        'cancel_url'          => self::urlPublica($rutaCancelar),
+                    ],
+                ],
+            ],
+        ], 'plapers-orden-' . $idOrden . '-' . bin2hex(random_bytes(4)));
+
+        $approveUrl = self::urlAprobacion($orden);
+        if ($approveUrl === '') {
+            throw new \RuntimeException('PayPal no regresó la liga de pago.');
+        }
+
+        \Config\Database::connect()->table('plap_t_orden')
+            ->where('id_orden', $idOrden)
+            ->update(['verify_sign' => $orden['id']]);
+
+        return ['order_id' => $orden['id'], 'approve_url' => $approveUrl];
+    }
+
     private function api(string $metodo, string $ruta, ?array $cuerpo = null, ?string $idempotencia = null): array
     {
         $headers = [

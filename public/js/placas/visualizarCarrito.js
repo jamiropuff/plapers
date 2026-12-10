@@ -41,6 +41,13 @@ function soloEspeciales(productos = cargarCarrito()) {
     return productos.length > 0 && productos.every(esEspecial);
 }
 
+/** Cantidad de placas especiales (cuentan para los paquetes de envío). */
+function cantidadEspeciales(productos = cargarCarrito()) {
+    return productos
+        .filter(esEspecial)
+        .reduce((suma, producto) => suma + Math.max(0, parseInt(producto.cantidad, 10) || 0), 0);
+}
+
 /** Aviso de precio por cotizar y método de pago forzado a depósito. */
 function actualizarAvisoEspeciales() {
     const productos = cargarCarrito();
@@ -119,6 +126,7 @@ async function aplicarPreciosCarrito() {
             cantidad: producto.cantidad
         }))));
         formData.set('id_tipo_envio', String(tipoEnvioCotizacion()));
+        formData.set('placas_especiales', String(cantidadEspeciales(todos)));
 
         const respuesta = await fetch(`${BASE_URL.replace(/\/$/, '')}/carrito/cotizar`, {
             method: 'POST',
@@ -308,7 +316,8 @@ function actualizarResumenPago() {
         currency: 'MXN'
     });
 
-    const cantidadProductos = totales.totalProductos;
+    // Las especiales no se cobran aquí, pero sí cuentan para los paquetes de envío.
+    const cantidadProductos = totales.totalProductos + cantidadEspeciales();
 
     // El precio de los productos ya incluye IVA.
     const totalProductosConIVA = totales.totalCompra;

@@ -51,6 +51,11 @@ class OrdenModel extends Model
         $builder->join('plap_cat_estatus_pedido d', 'a.id_estatus_pedido = d.id_estatus_pedido');
         $builder->join('plap_t_info_usuarios e', 'a.id_user = e.id_user');
 
+        // Placas especiales: cuántas tiene la orden y cuántas siguen sin costo.
+        $condicionEspecial = "p.id_orden = a.id_orden AND p.imagen_personalizada IS NOT NULL AND p.imagen_personalizada <> ''";
+        $builder->select("(SELECT COUNT(*) FROM plap_t_orden_producto p WHERE {$condicionEspecial}) AS especiales", false);
+        $builder->select("(SELECT COUNT(*) FROM plap_t_orden_producto p WHERE {$condicionEspecial} AND p.precio_unitario <= 0) AS pendientes_cotizar", false);
+
         // Omite cancelados
         $builder->where('a.id_estatus_pago !=', 3);
 
@@ -128,7 +133,9 @@ class OrdenModel extends Model
                 "Estatus_Pedido" => $row->estatus_pedido,
                 "Cat_Tipo_Envio" => $cat_tipo_envio,
                 "Cat_Estatus_Pago" => $this->listadoPago(),
-                "Direccion_Facturacion" => $direccion_facturacion
+                "Direccion_Facturacion" => $direccion_facturacion,
+                "Especiales" => (int) $row->especiales,
+                "Pendientes_Cotizar" => (int) $row->pendientes_cotizar
             ];
         }
 
@@ -233,7 +240,7 @@ class OrdenModel extends Model
             a.id_usuario_cancelado, a.fecha_cancelado,
             a.observaciones_usuario, a.observaciones_plapers,
             a.texto_produccion, a.texto_enviado, a.texto_finalizado,
-            a.id_uso, a.activo,
+            a.id_uso, a.activo, a.fecha_cotizacion,
             b.tipo_pago, c.estatus_pago, d.estatus_pedido
         ');
 
@@ -288,7 +295,7 @@ class OrdenModel extends Model
             a.texto_linea2, a.fuente_linea2, a.caracteres_linea2,
             a.texto_linea3, a.fuente_linea3, a.caracteres_linea3,
             a.id_color, a.id_terminado,
-            a.foto, a.cantidad, a.precio_unitario, a.total,
+            a.foto, a.cantidad, a.precio_unitario, a.total, a.imagen_personalizada,
             f1.nom_fuente AS fuente1,
             f2.nom_fuente AS fuente2,
             f3.nom_fuente AS fuente3,
@@ -395,6 +402,64 @@ class OrdenModel extends Model
         // echo "<pre>", var_dump($Response), "</pre>";
 
         return $Response;
+    }
+
+    /* =====================================================
+       PLACAS ESPECIALES (precio por cotizar)
+    ===================================================== */
+
+    /** Renglones especiales de la orden: total y cuántos siguen sin precio. */
+    public function estadoCotizacion(int $idOrden): array
+    {
+        $fila = $this->db->table('plap_t_orden_producto')
+            ->select("COUNT(*) AS especiales, SUM(CASE WHEN precio_unitario > 0 THEN 0 ELSE 1 END) AS pendientes", false)
+            ->where('id_orden', $idOrden)
+            ->where("imagen_personalizada IS NOT NULL AND imagen_personalizada <> ''", null, false)
+            ->get()
+            ->getRowArray();
+
+        return [
+            'especiales' => (int) ($fila['especiales'] ?? 0),
+            'pendientes' => (int) ($fila['pendientes'] ?? 0),
+        ];
+    }
+
+    /**
+     * Recalcula subtotal, IVA y total de la orden a partir de sus renglones.
+     * Los precios incluyen IVA. El total queda en 0 mientras falte cotizar
+     * alguna placa especial. $envioManual reemplaza el envío guardado.
+     */
+    public function recalculaTotales(int $idOrden, ?float $envioManual = null): array
+    {
+        $orden = $this->db->table('plap_t_orden')
+            ->select('envio')
+            ->where('id_orden', $idOrden)
+            ->get()
+            ->getRowArray();
+
+        $suma = $this->db->table('plap_t_orden_producto')
+            ->selectSum('total', 'total_productos')
+            ->where('id_orden', $idOrden)
+            ->get()
+            ->getRowArray();
+
+        $totalProductos = round((float) ($suma['total_productos'] ?? 0), 2);
+        $envio = $envioManual !== null ? round(max(0, $envioManual), 2) : (float) ($orden['envio'] ?? 0);
+        $estado = $this->estadoCotizacion($idOrden);
+
+        $totales = [
+            'subtotal' => round($totalProductos / 1.16, 2),
+            'iva'      => 0.0,
+            'envio'    => $envio,
+            'total'    => $estado['pendientes'] > 0 ? 0.0 : round($totalProductos + $envio, 2),
+        ];
+        $totales['iva'] = round($totalProductos - $totales['subtotal'], 2);
+
+        $this->db->table('plap_t_orden')
+            ->where('id_orden', $idOrden)
+            ->update($totales);
+
+        return $totales + $estado + ['total_productos' => $totalProductos];
     }
 
     public function listaEnvio($id_tipo_envio = 0)
@@ -666,5 +731,130 @@ class OrdenModel extends Model
         }
 
         return $colores;
+    }
+
+    /* =====================================================
+       CAMBIO DE ESTATUS (panel)
+    ===================================================== */
+
+    /** Estatus de pago, pedido y tipo de envío actuales de la orden. */
+    public function estadoOrden(int $idOrden): ?array
+    {
+        return $this->db->table('plap_t_orden')
+            ->select('id_orden, id_user, id_tipo_envio, id_estatus_pago, id_estatus_pedido, total, fecha_entrega')
+            ->where('id_orden', $idOrden)
+            ->get()
+            ->getRowArray() ?: null;
+    }
+
+    public function catEstatusPago(int $idEstatusPago): ?array
+    {
+        return $this->db->table('plap_cat_estatus_pago')
+            ->select('id_estatus_pago, estatus_pago')
+            ->where('id_estatus_pago', $idEstatusPago)
+            ->get()
+            ->getRowArray() ?: null;
+    }
+
+    public function catEstatusPedido(int $idEstatusPedido): ?array
+    {
+        return $this->db->table('plap_cat_estatus_pedido')
+            ->select('id_estatus_pedido, estatus_pedido, id_tipo_envio, texto_correo')
+            ->where('id_estatus_pedido', $idEstatusPedido)
+            ->get()
+            ->getRowArray() ?: null;
+    }
+
+    /** Cambia el estatus de pago (2 = pagado, 3 = cancelado) y registra quién lo hizo. */
+    public function cambiaEstatusPago(int $idOrden, int $idEstatusPago, int $idUsuario): bool
+    {
+        $ahora = date('Y-m-d H:i:s');
+        $datos = [
+            'id_estatus_pago' => $idEstatusPago,
+            'id_usuario_upd'  => $idUsuario,
+            'fecha_upd'       => $ahora,
+        ];
+
+        if ($idEstatusPago === 2) {
+            $datos['id_usuario_pagado'] = $idUsuario;
+            $datos['fecha_pagado'] = $ahora;
+        }
+        if ($idEstatusPago === 3) {
+            $datos['id_usuario_cancelado'] = $idUsuario;
+            $datos['fecha_cancelado'] = $ahora;
+        }
+
+        return (bool) $this->db->table('plap_t_orden')->where('id_orden', $idOrden)->update($datos);
+    }
+
+    /**
+     * Cambia el estatus del pedido. Guarda la fecha y el usuario de cada etapa
+     * y el texto del correo (producción, enviado o finalizado).
+     */
+    public function cambiaEstatusPedido(int $idOrden, int $idEstatusPedido, int $idUsuario, ?string $fechaEntrega, ?string $textoCorreo): bool
+    {
+        $ahora = date('Y-m-d H:i:s');
+        $datos = [
+            'id_estatus_pedido' => $idEstatusPedido,
+            'id_usuario_upd'    => $idUsuario,
+            'fecha_upd'         => $ahora,
+        ];
+
+        switch ($idEstatusPedido) {
+            case 2: // En producción
+            case 6:
+                $datos['id_usuario_produccion'] = $idUsuario;
+                $datos['fecha_produccion'] = $ahora;
+                $datos['fecha_entrega'] = $fechaEntrega;
+                $datos['texto_produccion'] = $textoCorreo;
+                break;
+            case 3: // Fabricado
+            case 7:
+                $datos['id_usuario_fabricado'] = $idUsuario;
+                $datos['fecha_fabricado'] = $ahora;
+                break;
+            case 4: // Enviado
+                $datos['id_usuario_enviado'] = $idUsuario;
+                $datos['fecha_enviado'] = $ahora;
+                $datos['texto_enviado'] = $textoCorreo;
+                break;
+            case 8: // Finalizado
+            case 9:
+                $datos['id_usuario_finalizado'] = $idUsuario;
+                $datos['fecha_completo'] = $ahora;
+                $datos['texto_finalizado'] = $textoCorreo;
+                break;
+        }
+
+        return (bool) $this->db->table('plap_t_orden')->where('id_orden', $idOrden)->update($datos);
+    }
+
+    /** Datos de la orden y sus productos para el Excel. */
+    public function datosExcel(int $idOrden): ?array
+    {
+        $orden = $this->db->table('plap_t_orden a')
+            ->select('a.id_orden, a.fecha_pedido, a.subtotal, a.iva, a.envio, a.total, a.id_tipo_envio,
+                e.nombres, e.paterno, e.materno, b.tipo_pago, c.estatus_pago, d.estatus_pedido')
+            ->join('plap_cat_tipo_pago b', 'a.id_tipo_pago = b.id_tipo_pago', 'left')
+            ->join('plap_cat_estatus_pago c', 'a.id_estatus_pago = c.id_estatus_pago', 'left')
+            ->join('plap_cat_estatus_pedido d', 'a.id_estatus_pedido = d.id_estatus_pedido', 'left')
+            ->join('plap_t_info_usuarios e', 'a.id_user = e.id_user', 'left')
+            ->where('a.id_orden', $idOrden)
+            ->get()
+            ->getRowArray();
+
+        if (!$orden) {
+            return null;
+        }
+
+        $orden['productos'] = $this->db->table('plap_t_orden_producto')
+            ->select('nom_categoria, nom_producto, texto_linea1, texto_linea2, texto_linea3,
+                cantidad, precio_unitario, total, imagen_personalizada')
+            ->where('id_orden', $idOrden)
+            ->orderBy('id_orden_producto', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return $orden;
     }
 }

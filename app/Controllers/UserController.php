@@ -122,39 +122,62 @@ class UserController extends BaseController
 
     public function password()
     {
+        $session = session();
 
         $data_breadcrumb = array(
             'title' => 'Cambiar Contraseña',
             'icon' => '<i class="fas fa-key"></i>'
         );
 
+        $data_footer = array(
+            'menu' => 'password',
+        );
+
         echo view('admin/templates/header');
-        echo view('admin/templates/nav-top', $data_breadcrumb);
-        echo view('admin/templates/nav-aside', $data_breadcrumb);
+        echo view('admin/templates/nav-top', ['session' => $session]);
+        echo view('admin/templates/nav-aside');
         echo view('admin/templates/breadcrumb', $data_breadcrumb);
         echo view('admin/users/password');
-        echo view('admin/templates/footer', $data_breadcrumb);
+        echo view('admin/templates/footer', $data_footer);
+        echo view('admin/templates/end', $data_footer);
     }
 
+    /** POST panel/password/upd: cambia la contraseña del usuario en sesión. */
     public function upd_pass()
     {
         $usuarioModel = new UsuarioModel();
 
-        $clave = service('uri')->getSegment(3);
-        // $clave = $this->request->getPost('clave');
-        $user_id = intval(25);
+        $userId = (int) session()->get('User_ID');
+        $clave = (string) $this->request->getPost('clave');
+        $confirmacion = (string) $this->request->getPost('confirmacion');
 
-        echo "clave: " . $clave . "<br>";
-        echo "user_id: " . $user_id . "<br>";
+        if ($userId <= 0) {
+            return $this->response->setStatusCode(401)->setJSON([
+                'status' => 0,
+                'message' => 'error',
+                'message_text' => 'Tu sesión expiró, vuelve a iniciar sesión.'
+            ]);
+        }
 
+        if (mb_strlen($clave) < 6) {
+            return $this->response->setJSON([
+                'status' => 0,
+                'message' => 'error',
+                'message_text' => 'La contraseña debe tener al menos 6 caracteres.'
+            ]);
+        }
 
-        $usuario_action = $usuarioModel->update(
-            $user_id,
-            [
-                'password' => $usuarioModel->passHash($clave)
-            ]
+        if ($clave !== $confirmacion) {
+            return $this->response->setJSON([
+                'status' => 0,
+                'message' => 'error',
+                'message_text' => 'Las contraseñas no coinciden.'
+            ]);
+        }
 
-        );
+        $usuario_action = $usuarioModel->update($userId, [
+            'password' => $usuarioModel->passHash($clave)
+        ]);
 
         if (!$usuario_action) {
             $response = array(
@@ -163,7 +186,6 @@ class UserController extends BaseController
                 'message_text' => 'Ocurrio un error al intentar modificar la información'
             );
         } else {
-
             $response = array(
                 'status' => 1,
                 'message' => 'success',
@@ -171,7 +193,7 @@ class UserController extends BaseController
             );
         }
 
-        return json_encode($response);
+        return $this->response->setJSON($response);
     }
 
     public function crear_usuario()

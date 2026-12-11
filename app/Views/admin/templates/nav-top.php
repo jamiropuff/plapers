@@ -145,6 +145,9 @@
                 class="svg-icon"></i></span>
           </a>
           <div class="dropdown-menu dropdown-menu-end dropdown-menu-right user-dd animated flipInY">
+            <a class="dropdown-item" href="/panel/password"><i data-feather="key"
+                class="svg-icon me-2 ms-1"></i>
+              Cambiar contraseña</a>
             <a class="dropdown-item" href="/admin/logout"><i data-feather="power"
                 class="svg-icon me-2 ms-1"></i>
               Cerrar Sesión</a>

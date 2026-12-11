@@ -1,40 +1,59 @@
 <section class="content">
   <div class="container-fluid">
     <div class="row justify-content-center">
-      <div class="col-12">
-
+      <div class="col-12 col-md-8 col-lg-5">
         <div class="card">
-
-          <div class="card-header">
-            <div class="row">
-
-              <div class="col-12 col-md-3 pad-top-32">
-                <!--<button class="btn btn-block btn-primary" data-toggle="modal" data-target="#modal-add"> <i class="fas fa-plus"></i> Agregar Partido</button>-->
-              </div>
+          <div class="card-body">
+            <h4 class="card-title mb-3">Cambiar contraseña</h4>
+            <div class="mb-3">
+              <label class="form-label" for="clave">Nueva contraseña</label>
+              <input type="password" id="clave" class="form-control" minlength="6" autocomplete="new-password">
             </div>
-
-            <hr>
-
-            <div class="row">
-              <div class="col-12 col-md-4 col-lg-3">
-                <label for="clave">Cambiar Contraseña</label>
-                <input type="password" name="clave" id="clave" class="form-control">
-              </div>
-
-              <div class="col-2 col-md-1 pad-top-32">
-                <button type="button" class="form-control btn btn-dark" onclick="changePass()">Guardar cambios</button>
-              </div>
-
+            <div class="mb-3">
+              <label class="form-label" for="confirmacion">Confirmar contraseña</label>
+              <input type="password" id="confirmacion" class="form-control" minlength="6" autocomplete="new-password">
             </div>
+            <div id="passMensaje" class="small mb-3" role="alert" aria-live="polite"></div>
+            <button type="button" id="btnCambiarPass" class="btn btn-dark w-100" onclick="changePass()">Guardar cambios</button>
           </div>
-
-          <div id="divUsers" class="card-body" style="overflow-x: scroll;">
-            <!-- table-responsive p-0 -->
-          </div>
-
         </div>
-
       </div>
     </div>
   </div>
 </section>
+
+<script>
+  async function changePass() {
+    const clave = document.getElementById('clave').value;
+    const confirmacion = document.getElementById('confirmacion').value;
+    const mensaje = document.getElementById('passMensaje');
+    const boton = document.getElementById('btnCambiarPass');
+
+    const mostrar = (texto, ok) => {
+      mensaje.textContent = texto;
+      mensaje.className = 'small mb-3 ' + (ok ? 'text-success' : 'text-danger');
+    };
+
+    if (clave.length < 6) return mostrar('La contraseña debe tener al menos 6 caracteres.', false);
+    if (clave !== confirmacion) return mostrar('Las contraseñas no coinciden.', false);
+
+    const datos = new FormData();
+    datos.set('clave', clave);
+    datos.set('confirmacion', confirmacion);
+
+    boton.disabled = true;
+    try {
+      const respuesta = await fetch('/panel/password/upd', { method: 'POST', body: datos, credentials: 'same-origin' });
+      const r = await respuesta.json();
+      mostrar(r.message_text || 'Ocurrió un error, intenta de nuevo.', Number(r.status) === 1);
+      if (Number(r.status) === 1) {
+        document.getElementById('clave').value = '';
+        document.getElementById('confirmacion').value = '';
+      }
+    } catch (e) {
+      mostrar('Ocurrió un error, intenta de nuevo.', false);
+    } finally {
+      boton.disabled = false;
+    }
+  }
+</script>

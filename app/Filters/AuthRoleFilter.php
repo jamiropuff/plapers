@@ -41,7 +41,18 @@ class AuthRoleFilter implements FilterInterface
                 return redirect()->to(base_url('mi-cuenta'));
             }
 
-            return redirect()->to(ADMIN_HOME . 'panel');
+            // Personal sin permiso para esta sección.
+            $esAjax = $request->isAJAX()
+                || str_contains($request->getHeaderLine('Accept'), 'application/json')
+                || strtolower($request->getMethod()) === 'post';
+
+            if ($esAjax) {
+                return service('response')
+                    ->setStatusCode(403)
+                    ->setJSON(['ok' => false, 'msg' => 'No tienes permiso para esta sección.']);
+            }
+
+            return redirect()->to(ADMIN_HOME . 'panel/home');
         }
     }
 

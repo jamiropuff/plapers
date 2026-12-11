@@ -19,6 +19,11 @@ $ordenEditable = (int) ($orden[0]['id_estatus_pago'] ?? 0) === 1;
 $fechaCotizacion = $orden[0]['fecha_cotizacion'] ?? null;
 $moneda = static fn($valor) => '$' . number_format((float) $valor, 2);
 
+// Permisos por rol (Config\PanelAccesos): Producción no ve datos del cliente ni importes.
+$verDatosCliente = $VerDatosCliente ?? true;
+$verImportes = $VerImportes ?? true;
+$puedeCotizar = $PuedeCotizar ?? true;
+
 //echo "<pre>", var_dump($productos), "</pre>";
 ?>
 <div class="container">
@@ -26,13 +31,19 @@ $moneda = static fn($valor) => '$' . number_format((float) $valor, 2);
     <!-- Start Page Content -->
     <!-- ============================================================== -->
     <div class="row">
-        <div class="col-12">
-            <h2>Productos de la Orden # <?php echo htmlspecialchars($orden[0]['id_orden'] ?? ''); ?></h2>
+        <div class="col-12 d-flex justify-content-between align-items-center mb-2">
+            <h2 class="mb-0">Productos de la Orden # <?php echo htmlspecialchars($orden[0]['id_orden'] ?? ''); ?></h2>
+            <?php if (!$verDatosCliente) { ?>
+                <button type="button" class="btn btn-dark no-print" onclick="window.print()">
+                    <i class="fa-solid fa-print me-1"></i> Imprimir
+                </button>
+            <?php } ?>
         </div>
         <div class="col-12">
             <div class="card">
                 <div class="card-body">
                     <div class="row">
+                        <?php if ($verDatosCliente) { ?>
                         <div class="col-md-6">
                             <div class="card border-dark">
                                 <div class="card-header bg-dark">
@@ -46,8 +57,9 @@ $moneda = static fn($valor) => '$' . number_format((float) $valor, 2);
                                 </div>
                             </div>
                         </div>
+                        <?php } ?>
 
-                        <div class="col-md-6">
+                        <div class="<?= $verDatosCliente ? 'col-md-6' : 'col-md-12' ?>">
                             <div class="card border-dark">
                                 <div class="card-header bg-warning">
                                     <h4 class="mb-0 text-white">Estatus</h4>
@@ -57,12 +69,18 @@ $moneda = static fn($valor) => '$' . number_format((float) $valor, 2);
                                     <p class="card-text"><strong>Fecha de pedido:</strong> <?php echo htmlspecialchars($orden[0]['fecha_pedido'] ?? ''); ?></p>
                                     <p class="card-text"><strong>Estatus de pago:</strong> <?php echo htmlspecialchars($orden[0]['estatus_pago'] ?? ''); ?></p>
                                     <p class="card-text"><strong>Estatus de pedido:</strong> <?php echo htmlspecialchars($orden[0]['estatus_pedido'] ?? ''); ?></p>
+                                    <?php if (!$verDatosCliente) { ?>
+                                        <p class="card-text"><strong>Envío a domicilio:</strong> <?= (int) ($orden[0]['id_tipo_envio'] ?? 0) === 1 ? 'SI' : 'NO' ?></p>
+                                        <p class="card-text"><strong>Observaciones cliente:</strong> <?php echo htmlspecialchars($orden[0]['observaciones_usuario'] ?? ''); ?></p>
+                                        <p class="card-text"><strong>Observaciones Plapers:</strong> <?php echo htmlspecialchars($orden[0]['observaciones_plapers'] ?? ''); ?></p>
+                                    <?php } ?>
                                 </div>
                             </div>
                         </div>
                     </div>
                 </div>
 
+                <?php if ($verDatosCliente) { ?>
                 <div class="card-body">
                     <div class="row">
                         <?php
@@ -108,8 +126,8 @@ $moneda = static fn($valor) => '$' . number_format((float) $valor, 2);
                                 $nombre_persona = $direccion_facturacion[0]['Razon_Social'];
                             }
 
-                            if ($Data['Uso_Cfdi'] != null) {
-                                $uso_cfdi = $Data['Uso_Cfdi'];
+                            if (!empty($Productos['Uso_Cfdi'])) {
+                                $uso_cfdi = $Productos['Uso_Cfdi'];
                             } else {
                                 $uso_cfdi = $direccion_facturacion[0]['Uso'];
                             }
@@ -140,6 +158,7 @@ $moneda = static fn($valor) => '$' . number_format((float) $valor, 2);
                         <?php } ?>
                     </div>
                 </div>
+                <?php } ?>
 
                 <div class="card-body">
                     <div class="row">
@@ -268,7 +287,25 @@ and will not be executed when the code is run. */
                                 </div>
                             </div>
 
-                            <?php if ($esEspecial) { ?>
+                            <?php if ($esEspecial && !$puedeCotizar) { ?>
+                                <!-- Placa especial (sin captura de costo para este rol) -->
+                                <div class="col-md-7 col-sm-7 col-xs-12">
+                                    <div class="card border-warning">
+                                        <div class="card-header bg-warning">
+                                            <h4 class="mb-0 text-white">Placa especial</h4>
+                                        </div>
+                                        <div class="card-body">
+                                            <p class="mb-2">Diseño con la imagen del cliente.</p>
+                                            <a class="no-print" href="<?= base_url('placas/especial/imagen/' . rawurlencode($imagenEspecial)) ?>" target="_blank" rel="noopener">
+                                                <i class="fa-solid fa-image me-1"></i> Ver imagen original del cliente
+                                            </a>
+                                            <div class="small mt-2">Cantidad: <strong><?= (int) $producto['cantidad'] ?></strong></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            <?php } ?>
+
+                            <?php if ($esEspecial && $puedeCotizar) { ?>
                                 <!-- Costo de la placa especial -->
                                 <div class="col-md-7 col-sm-7 col-xs-12">
                                     <div class="card border-warning especial-costo" data-id-orden-producto="<?= (int) $id_orden_producto ?>" data-cantidad="<?= (int) $producto['cantidad'] ?>">
@@ -368,7 +405,7 @@ and will not be executed when the code is run. */
                     </div>
                 <?php } ?>
 
-                <?php if ($cotizacion['especiales'] > 0) { ?>
+                <?php if ($cotizacion['especiales'] > 0 && $puedeCotizar && $verImportes) { ?>
                     <!-- Resumen de la cotización de placas especiales -->
                     <div class="card-body" id="resumenCotizacion" data-id-orden="<?= $idOrdenActual ?>">
                         <div class="row justify-content-end">
@@ -425,3 +462,10 @@ and will not be executed when the code is run. */
 <!-- ============================================================== -->
 <!-- End Container fluid  -->
 <!-- ============================================================== -->
+
+<style>
+    @media print {
+        .left-sidebar, .topbar, .page-breadcrumb, .footer, .no-print { display: none !important; }
+        .page-wrapper { margin-left: 0 !important; padding-top: 0 !important; }
+    }
+</style>

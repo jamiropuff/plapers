@@ -8,6 +8,7 @@ use App\Models\CatEstatusPagoModel;
 use App\Models\CatTipoEnvioModel;
 use App\Models\CatEstatusPedidoModel;
 use App\Libraries\XlsxSimple;
+use Config\PanelAccesos;
 
 class OrdenesController extends BaseController
 {
@@ -17,15 +18,13 @@ class OrdenesController extends BaseController
      */
     public const ENVIO_ESPECIAL_MANUAL = false;
 
-    /** Roles que pueden cotizar placas especiales (Admin, Ventas, Producción). */
-    private const ROLES_COTIZACION = [1, 3, 5];
 
     public function ordenes_activas()
     {
         $session = session();
 
         // 🔐 Validar sesión y rol
-        if (!isset($session->Rol) || !in_array($session->Rol, [1, 3, 5])) {
+        if (!PanelAccesos::puede('ordenes')) {
             return redirect()->to('/login');
         }
 
@@ -67,7 +66,7 @@ class OrdenesController extends BaseController
         $session = session();
 
         // 🔐 Validar sesión y rol
-        if (!isset($session->Rol) || !in_array($session->Rol, [1, 3, 5])) {
+        if (!PanelAccesos::puede('ordenes')) {
             return redirect()->to('/login');
         }
 
@@ -193,6 +192,9 @@ class OrdenesController extends BaseController
                 $data["TipoEnvio"] = $ordenModel->listaEnvio();
                 $data["Cotizacion"] = $ordenModel->estadoCotizacion((int) $Id_Orden);
                 $data["EnvioManual"] = self::ENVIO_ESPECIAL_MANUAL;
+                $data["PuedeCotizar"] = PanelAccesos::puede('cotizar');
+                $data["VerDatosCliente"] = PanelAccesos::puede('datos_cliente');
+                $data["VerImportes"] = PanelAccesos::puede('ver_importes');
             }
         } else {
 
@@ -236,7 +238,7 @@ class OrdenesController extends BaseController
 
     private function puedeCotizar(): bool
     {
-        return in_array((int) session()->get('Rol'), self::ROLES_COTIZACION, true);
+        return PanelAccesos::puede('cotizar');
     }
 
     private function jsonError(string $msg, int $status = 400)
@@ -387,9 +389,6 @@ class OrdenesController extends BaseController
        CAMBIO DE ESTATUS DESDE ÓRDENES ACTIVAS
     ===================================================== */
 
-    /** Roles que pueden cambiar el estatus de pago (Admin, Ventas). */
-    private const ROLES_PAGO = [1, 3];
-
     /** Estatus de pedido "Fabricado": solo los marca Producción (rol 5). */
     private const ESTATUS_FABRICADO = [3, 7];
 
@@ -402,7 +401,7 @@ class OrdenesController extends BaseController
     /** GET panel/ordenes/estatus/correo?tipo=pago|pedido&id_orden=&id_estatus= : borrador del correo. */
     public function borradorCorreoEstatus()
     {
-        if (!in_array((int) session()->get('Rol'), [1, 3, 5], true)) {
+        if (!PanelAccesos::puede('ordenes')) {
             return $this->jsonError('No tienes permiso.', 403);
         }
 
@@ -440,7 +439,7 @@ class OrdenesController extends BaseController
     public function cambiarEstatusPago()
     {
         $session = session();
-        if (!in_array((int) $session->get('Rol'), self::ROLES_PAGO, true)) {
+        if (!PanelAccesos::puede('cambiar_pago')) {
             return $this->jsonError('No tienes permiso para cambiar el estatus de pago.', 403);
         }
 
@@ -488,7 +487,7 @@ class OrdenesController extends BaseController
     {
         $session = session();
         $rol = (int) $session->get('Rol');
-        if (!in_array($rol, [1, 3, 5], true)) {
+        if (!PanelAccesos::puede('ordenes', $rol)) {
             return $this->jsonError('No tienes permiso para cambiar el estatus del pedido.', 403);
         }
 
@@ -561,7 +560,7 @@ class OrdenesController extends BaseController
     /** GET panel/ordenes/excel/{id}: descarga los productos de la orden en Excel. */
     public function excel($idOrden = null)
     {
-        if (!in_array((int) session()->get('Rol'), [1, 3, 5], true)) {
+        if (!PanelAccesos::puede('ordenes')) {
             return redirect()->to('/login');
         }
 
@@ -573,22 +572,30 @@ class OrdenesController extends BaseController
         }
 
         $cliente = trim($orden['nombres'] . ' ' . $orden['paterno'] . ' ' . $orden['materno']);
+        $verImportes = PanelAccesos::puede('ver_importes');
 
         $xlsx = new XlsxSimple('Orden ' . $idOrden);
         $xlsx->anchos([26, 40, 40, 11, 17, 15, 17]);
         $xlsx->fila([['PLAPERS · Orden #' . $idOrden, 'titulo']]);
         $xlsx->fila([['Cliente:', 'negrita'], $cliente]);
         $xlsx->fila([['Fecha del pedido:', 'negrita'], (string) $orden['fecha_pedido']]);
-        $xlsx->fila([['Tipo de pago:', 'negrita'], (string) $orden['tipo_pago']]);
+        if ($verImportes) {
+            $xlsx->fila([['Tipo de pago:', 'negrita'], (string) $orden['tipo_pago']]);
+        }
         $xlsx->fila([['Envío a domicilio:', 'negrita'], (int) $orden['id_tipo_envio'] === 1 ? 'SI' : 'NO']);
-        $xlsx->fila([['Estatus de pago:', 'negrita'], (string) $orden['estatus_pago']]);
+        if ($verImportes) {
+            $xlsx->fila([['Estatus de pago:', 'negrita'], (string) $orden['estatus_pago']]);
+        }
         $xlsx->fila([['Estatus del pedido:', 'negrita'], (string) $orden['estatus_pedido']]);
         $xlsx->fila();
 
-        $xlsx->fila([
-            ['CATEGORÍA', 'encabezado'], ['PRODUCTO', 'encabezado'], ['TEXTO', 'encabezado'],
-            ['CANTIDAD', 'encabezado'], ['PRECIO', 'encabezado'], ['IVA', 'encabezado'], ['TOTAL', 'encabezado'],
-        ]);
+        $encabezados = [
+            ['CATEGORÍA', 'encabezado'], ['PRODUCTO', 'encabezado'], ['TEXTO', 'encabezado'], ['CANTIDAD', 'encabezado'],
+        ];
+        if ($verImportes) {
+            array_push($encabezados, ['PRECIO', 'encabezado'], ['IVA', 'encabezado'], ['TOTAL', 'encabezado']);
+        }
+        $xlsx->fila($encabezados);
 
         $porCotizar = false;
         foreach ($orden['productos'] as $producto) {
@@ -608,15 +615,25 @@ class OrdenesController extends BaseController
                 $texto = 'Diseño especial (imagen del cliente)';
             }
 
-            $xlsx->fila([
+            $fila = [
                 (string) $producto['nom_categoria'],
                 (string) $producto['nom_producto'],
                 $texto,
                 $cantidad,
-                $sinCosto ? 'Por cotizar' : [$precio, 'moneda'],
-                $sinCosto ? 'Por cotizar' : [round(($total / 1.16) * 0.16, 2), 'moneda'],
-                $sinCosto ? 'Por cotizar' : [$total, 'moneda'],
-            ]);
+            ];
+            if ($verImportes) {
+                array_push(
+                    $fila,
+                    $sinCosto ? 'Por cotizar' : [$precio, 'moneda'],
+                    $sinCosto ? 'Por cotizar' : [round(($total / 1.16) * 0.16, 2), 'moneda'],
+                    $sinCosto ? 'Por cotizar' : [$total, 'moneda']
+                );
+            }
+            $xlsx->fila($fila);
+        }
+
+        if (!$verImportes) {
+            return $this->descargaXlsx($xlsx, $idOrden);
         }
 
         $xlsx->fila();
@@ -634,6 +651,11 @@ class OrdenesController extends BaseController
             $xlsx->fila(['', '', '', '', '', [$etiqueta, 'negrita'], $celda]);
         }
 
+        return $this->descargaXlsx($xlsx, $idOrden);
+    }
+
+    private function descargaXlsx(XlsxSimple $xlsx, int $idOrden)
+    {
         return $this->response
             ->setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
             ->setHeader('Content-Disposition', 'attachment; filename="orden_' . $idOrden . '.xlsx"')
@@ -646,7 +668,7 @@ class OrdenesController extends BaseController
         $session = session();
 
         // 🔐 Validar sesión y rol
-        if (!isset($session->Rol) || !in_array($session->Rol, [1, 3, 5])) {
+        if (!PanelAccesos::puede('ordenes')) {
             return redirect()->to('/login');
         }
 
@@ -679,7 +701,7 @@ class OrdenesController extends BaseController
     public function ordenes_finalizadasJSON()
     {
         $session = session();
-        if (!isset($session->Rol) || !in_array($session->Rol, [1, 3, 5])) {
+        if (!PanelAccesos::puede('ordenes')) {
             return $this->response->setJSON(['Code' => REQUEST_FAILED, 'Msg' => 'No autorizado']);
         }
 
@@ -731,7 +753,7 @@ class OrdenesController extends BaseController
     public function ordenes_canceladasJSON()
     {
         $session = session();
-        if (!isset($session->Rol) || !in_array($session->Rol, [1, 3, 5])) {
+        if (!PanelAccesos::puede('canceladas')) {
             return $this->response->setJSON(['Code' => REQUEST_FAILED, 'Msg' => 'No autorizado']);
         }
         $RangoFechaInicio = $this->request->getPost('fecha_inicio');

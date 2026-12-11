@@ -1,6 +1,15 @@
 <script src="<?= base_url() ?>/admin/assets/plugins/sweetalert2/sweetalert2.all.min.js"></script>
+<?php use Config\PanelAccesos; ?>
 <script>
     const baseUrl = window.location.origin + '/';
+
+    /** Permisos del rol en sesión (Config\PanelAccesos). */
+    const PERMISOS = <?= json_encode([
+        'ficha_pago'   => PanelAccesos::puede('ficha_pago'),
+        'cambiar_pago' => PanelAccesos::puede('cambiar_pago'),
+        'cotizar'      => PanelAccesos::puede('cotizar'),
+        'ver_importes' => PanelAccesos::puede('ver_importes'),
+    ]) ?>;
 
     /* ==========================================================
        Estatus con color (mismos colores que ve el cliente)
@@ -144,7 +153,7 @@
             let modal = "";
             let comprobante_pago = "";
             let comprobante_pago_thumb = "";
-            if (orden.Comprobante) {
+            if (orden.Comprobante && PERMISOS.ver_importes) {
                 comprobante_pago = `<img style="width: 50vw" class="img img-fluid" src="${baseUrl}uploads/comprobantes/${orden.Comprobante}"> `;
                 comprobante_pago_thumb = `<img style="width: 60px; height: 80px; cursor:pointer" src="${baseUrl}uploads/comprobantes/${orden.Comprobante}" data-bs-toggle="modal" data-bs-target="#comprobanteModal_${orden.Id_Orden}"> `;
 
@@ -193,7 +202,11 @@
             let indicadorEspecial = '';
             if (Number(orden.Especiales) > 0) {
                 const pendientes = Number(orden.Pendientes_Cotizar) || 0;
-                indicadorEspecial = pendientes > 0
+                indicadorEspecial = pendientes > 0 && !PERMISOS.cotizar
+                    ? `<br><span class="badge bg-warning text-dark mt-1" title="Ventas debe asignar el costo">
+                            <i class="fa-solid fa-star"></i> Especial · Por cotizar
+                       </span>`
+                    : pendientes > 0
                     ? `<br><a href="/panel/ordenes/productos/${orden.Id_Orden}" class="badge bg-warning text-dark text-decoration-none mt-1" title="Asignar costo a las placas especiales">
                             <i class="fa-solid fa-star"></i> Especial · Por cotizar (${pendientes})
                        </a>`
@@ -224,10 +237,10 @@
                     <td class="text-center">${orden.Fecha_Pedido}</td>
                     <td class="text-center" data-produccion-orden="${orden.Id_Orden}">${fecha_produccion}</td>
                     <td class="text-center"><a href="/panel/ordenes/productos/${orden.Id_Orden}"><i class="fa-solid fa-eye fa-2x"></i></a></td>
-                    <td class="text-center"><a href="/panel/ordenes/orden/${orden.Id_Orden}"><i class="fa-regular fa-file-lines fa-2x"></i></a></td>
+                    <td class="text-center">${PERMISOS.ficha_pago ? `<a href="/panel/ordenes/orden/${orden.Id_Orden}"><i class="fa-regular fa-file-lines fa-2x"></i></a>` : ''}</td>
 
                     ${
-                        (sessionRol == 1 || sessionRol == 3)
+                        PERMISOS.cambiar_pago
                         ? `
                             <td>
                                 <select 
@@ -404,6 +417,10 @@
             .appendTo("#tablaRegistros_wrapper .col-md-6:eq(0)");
 
         tablaActivas = $("#tablaRegistros").DataTable();
+
+        // Columnas que este rol no usa: Ver ficha de pago (11) y Modificar pago (12).
+        if (!PERMISOS.ficha_pago) tablaActivas.column(11).visible(false);
+        if (!PERMISOS.cambiar_pago) tablaActivas.column(12).visible(false);
     };
 
     const obtenerOrdenesFinalizadas = async (rangoFechaInicio, rangoFechaFin) => {
@@ -475,8 +492,8 @@
                 <td class="text-center">${badgePedido(orden.id_estatus_pedido, orden.estatus_pedido)}</td>
                 <td class="text-center">${orden.fecha_pedido}</td>
                 <td class="text-center">${orden.fecha_produccion}</td>
-                <td class="text-center"><i class="fa-solid fa-eye fa-2x"></i></td>
-                <td class="text-center"><i class="fa-regular fa-file-lines fa-2x"></i></td>
+                <td class="text-center"><a href="/panel/ordenes/productos/${orden.id_orden}"><i class="fa-solid fa-eye fa-2x"></i></a></td>
+                <td class="text-center">${PERMISOS.ficha_pago ? `<a href="/panel/ordenes/orden/${orden.id_orden}"><i class="fa-regular fa-file-lines fa-2x"></i></a>` : ''}</td>
                 <td><select></select></td>
                 <td><select></select></td>
                 <td class="text-center">
@@ -705,8 +722,8 @@
                 <td class="text-center">${badgePedido(orden.id_estatus_pedido, orden.estatus_pedido)}</td>
                 <td class="text-center">${orden.fecha_pedido}</td>
                 <td class="text-center">${orden.fecha_produccion || ''}</td>
-                <td class="text-center"><i class="fa-solid fa-eye fa-2x"></i></td>
-                <td class="text-center"><i class="fa-regular fa-file-lines fa-2x"></i></td>
+                <td class="text-center"><a href="/panel/ordenes/productos/${orden.id_orden}"><i class="fa-solid fa-eye fa-2x"></i></a></td>
+                <td class="text-center">${PERMISOS.ficha_pago ? `<a href="/panel/ordenes/orden/${orden.id_orden}"><i class="fa-regular fa-file-lines fa-2x"></i></a>` : ''}</td>
                 <td><select></select></td>
                 <td><select></select></td>
                 <td class="text-center">

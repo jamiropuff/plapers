@@ -111,7 +111,7 @@ class Home extends BaseController
         $session = session();
 
         // Si ya inició sesión como admin, NO mostrar login otra vez
-        if ($session->has('User_ID') && $session->Rol == 1) {
+        if ($session->has('User_ID') && \Config\PanelAccesos::puede('staff')) {
             return redirect()->to(ADMIN_HOME . 'panel/home');
         }
 

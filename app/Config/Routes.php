@@ -161,14 +161,21 @@ $routes->get('panel', 'Home::admin');
 $routes->post('admin/login', 'UserController::login');
 $routes->get('admin/logout', 'UserController::logout');
 
-$routes->group('', [
-    'filter' => 'authAdmin:1,3,4,5'
-], static function ($routes) {
+use Config\PanelAccesos;
 
+// Todo el personal (Admin, Ventas, Diseño, Producción)
+$routes->group('', ['filter' => PanelAccesos::filtro('staff')], static function ($routes) {
     $routes->get('panel/home', 'Home::dashboard');
+    $routes->get('uploads/(:segment)/(:any)', 'FileController::serveFile/$1/$2');
 
-    // Agrega aquí las rutas administrativas protegidas.
-    // Users
+    // Password
+    $routes->get('panel/password', 'UserController::password');
+    $routes->post('panel/password/upd', 'UserController::upd_pass');
+    //$routes->get('/password/upd/(:num)', 'UserController::upd_pass/$1'); // Solo para actualizar manualmente
+});
+
+// Usuarios (Admin)
+$routes->group('', ['filter' => PanelAccesos::filtro('usuarios')], static function ($routes) {
     $routes->get('panel/usuarios/user', 'UserController::ver_usuarios');
     $routes->get('panel/usuarios/staff', 'UserController::ver_usuarios');
     $routes->post('panel/usuarios/lista', 'UserController::usuariosJSON');
@@ -176,40 +183,65 @@ $routes->group('', [
     // $routes->get('/users/testpass', 'UserController::test_pass');
     // $routes->post('/users/update', 'UserController::update');
     // $routes->post('/users/delete', 'UserController::delete');
+});
 
-    // Ordenes
+// Órdenes (Admin, Ventas, Producción)
+$routes->group('', ['filter' => PanelAccesos::filtro('ordenes')], static function ($routes) {
     $routes->get('panel/ordenes/activas', 'OrdenesController::ordenes_activas');
     $routes->get('panel/ordenes/lista_activas', 'OrdenesController::ordenes_activasJSON');
-    $routes->get('panel/ordenes/orden/(:num)', 'OrdenesController::orden/$1');
     $routes->get('panel/ordenes/productos/(:num)', 'OrdenesController::productos/$1');
-    // Placas especiales: costo y correo con el total a pagar
-    $routes->post('panel/ordenes/especial/precio', 'OrdenesController::guardarPrecioEspecial');
-    $routes->get('panel/ordenes/especial/correo/(:num)', 'OrdenesController::borradorCorreoCotizacion/$1');
-    $routes->post('panel/ordenes/especial/correo', 'OrdenesController::enviarCorreoCotizacion');
-    // Cambio de estatus (pago / pedido) y Excel por orden
+    // Cambio de estatus del pedido y Excel por orden
     $routes->get('panel/ordenes/estatus/correo', 'OrdenesController::borradorCorreoEstatus');
-    $routes->post('panel/ordenes/estatus/pago', 'OrdenesController::cambiarEstatusPago');
     $routes->post('panel/ordenes/estatus/pedido', 'OrdenesController::cambiarEstatusPedido');
     $routes->get('panel/ordenes/excel/(:num)', 'OrdenesController::excel/$1');
     $routes->get('panel/ordenes/finalizadas', 'OrdenesController::ordenes_finalizadas');
     $routes->post('panel/ordenes/lista_finalizadas', 'OrdenesController::ordenes_finalizadasJSON');
-    $routes->post('panel/ordenes/lista_canceladas', 'OrdenesController::ordenes_canceladasJSON');
-    $routes->get('panel/ordenes/canceladas', 'OrdenesController::ordenes_canceladas');
-    $routes->get('uploads/(:segment)/(:any)', 'FileController::serveFile/$1/$2');
+});
 
-    // Reportes
+// Ficha de pago de la orden (Admin, Ventas)
+$routes->group('', ['filter' => PanelAccesos::filtro('ficha_pago')], static function ($routes) {
+    $routes->get('panel/ordenes/orden/(:num)', 'OrdenesController::orden/$1');
+});
+
+// Cambio de estatus de pago (Admin, Ventas)
+$routes->group('', ['filter' => PanelAccesos::filtro('cambiar_pago')], static function ($routes) {
+    $routes->post('panel/ordenes/estatus/pago', 'OrdenesController::cambiarEstatusPago');
+});
+
+// Placas especiales: costo y correo con el total a pagar (Admin, Ventas)
+$routes->group('', ['filter' => PanelAccesos::filtro('cotizar')], static function ($routes) {
+    $routes->post('panel/ordenes/especial/precio', 'OrdenesController::guardarPrecioEspecial');
+    $routes->get('panel/ordenes/especial/correo/(:num)', 'OrdenesController::borradorCorreoCotizacion/$1');
+    $routes->post('panel/ordenes/especial/correo', 'OrdenesController::enviarCorreoCotizacion');
+});
+
+// Órdenes canceladas (Admin, Ventas)
+$routes->group('', ['filter' => PanelAccesos::filtro('canceladas')], static function ($routes) {
+    $routes->get('panel/ordenes/canceladas', 'OrdenesController::ordenes_canceladas');
+    $routes->post('panel/ordenes/lista_canceladas', 'OrdenesController::ordenes_canceladasJSON');
+});
+
+// Reportes (Admin, Ventas)
+$routes->group('', ['filter' => PanelAccesos::filtro('reportes')], static function ($routes) {
     $routes->get('panel/reportes/ver-reporte', 'ReportesController::ver_reporte');
     $routes->get('panel/reportes/lista', 'ReportesController::reporteJSON');
+});
 
-    // Clientes
+// Clientes (Admin, Ventas)
+$routes->group('', ['filter' => PanelAccesos::filtro('clientes')], static function ($routes) {
     $routes->get('panel/clientes/ver-clientes', 'ClientesController::ver_clientes');
     $routes->get('panel/clientes/lista', 'ClientesController::listaJSON');
     $routes->get('panel/clientes/info/(:num)', 'ClientesController::info/$1');
     $routes->post('panel/clientes/cambiar_tipo_usuario', 'ClientesController::cambiar_tipo_usuario');
+});
 
-    // Suscritos al boletín
+// Suscritos al boletín (Admin, Ventas)
+$routes->group('', ['filter' => PanelAccesos::filtro('boletin')], static function ($routes) {
     $routes->get('panel/boletin/suscritos', 'BoletinesController::lista_suscritos');
+});
 
+// Catálogos (Admin, Diseño)
+$routes->group('', ['filter' => PanelAccesos::filtro('catalogos')], static function ($routes) {
     // Categorias
     $routes->get('panel/catalogos/categorias', 'CategoriasController::lista');
     $routes->get('panel/catalogos/categorias/lista', 'CategoriasController::listaJSON');
@@ -236,14 +268,6 @@ $routes->group('', [
     $routes->post('panel/catalogos/productos/edita', 'ProductosController::edita');
     $routes->post('panel/catalogos/productos/activa', 'ProductosController::activa');
     $routes->post('panel/catalogos/productos/desactiva', 'ProductosController::desactiva');
-
-
-
-    // Password
-    $routes->get('panel/password', 'UserController::password');
-    $routes->post('panel/password/upd', 'UserController::upd_pass');
-
-    //$routes->get('/password/upd/(:num)', 'UserController::upd_pass/$1'); // Solo para actualizar manualmente
 });
 
 

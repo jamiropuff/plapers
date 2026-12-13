@@ -20,6 +20,7 @@ class PanelAccesos
         'canceladas'   => [1, 3],
         'ficha_pago'   => [1, 3],    // panel/ordenes/orden/{id}
         'cambiar_pago' => [1, 3],
+        'cambiar_pedido_historial' => [1], // Modificar pedido en finalizadas y canceladas
         'cotizar'      => [1, 3],    // Costo de placas especiales y correo
         'datos_cliente' => [1, 3],   // Contacto, dirección de envío y facturación
         'ver_importes' => [1, 3],    // Precios, totales y comprobantes

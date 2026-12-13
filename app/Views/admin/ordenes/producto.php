@@ -99,8 +99,8 @@ $puedeCotizar = $PuedeCotizar ?? true;
                                             <?php
                                             echo htmlspecialchars($direccion_envio[0]['calle'] ?? '') . ' No.' . htmlspecialchars($direccion_envio[0]['numero'] ?? '') . htmlspecialchars($direccion_envio[0]['interior'] ?? '') . '<br>';
                                             echo 'Col. ' . htmlspecialchars($direccion_envio[0]['colonia'] ?? '') . '<br>';
-                                            echo htmlspecialchars($direccion_envio[0]['municipio'] ?? '') . ', ' . htmlspecialchars($direccion_envio[0]['Estado'] ?? '') . '<br>';
-                                            echo htmlspecialchars($direccion_envio[0]['pais'] ?? '') . ', C.P.' . htmlspecialchars($direccion_envio[0]['codigo_postal'] ?? '') . '<br>';
+                                            echo htmlspecialchars($direccion_envio[0]['municipio'] ?? '') . ', ' . (htmlspecialchars($direccion_envio[0]['Estado'] ?? '') ?: '<span class="text-danger fw-bold">SIN ESTADO</span>') . '<br>';
+                                            echo htmlspecialchars($direccion_envio[0]['Pais'] ?? '') . ', C.P.' . htmlspecialchars($direccion_envio[0]['codigo_postal'] ?? '') . '<br>';
                                             ?>
                                         </p>
                                         <h6 class="card-text"><strong>Referencia:</strong> <?php echo htmlspecialchars($direccion_envio[0]['referencia'] ?? ''); ?></h6>
@@ -148,7 +148,7 @@ $puedeCotizar = $PuedeCotizar ?? true;
                                             <?php
                                             echo htmlspecialchars($direccion_facturacion[0]['Calle'] ?? '') . ' No.' . htmlspecialchars($direccion_facturacion[0]['Numero'] ?? '') . htmlspecialchars($direccion_facturacion[0]['Interior'] ?? '') . '<br>';
                                             echo 'Col. ' . htmlspecialchars($direccion_facturacion[0]['Colonia'] ?? '') . '<br>';
-                                            echo htmlspecialchars($direccion_facturacion[0]['Municipio'] ?? '') . ', ' . htmlspecialchars($direccion_facturacion[0]['Estado'] ?? '') . '<br>';
+                                            echo htmlspecialchars($direccion_facturacion[0]['Municipio'] ?? '') . ', ' . (htmlspecialchars($direccion_facturacion[0]['Estado'] ?? '') ?: '<span class="text-danger fw-bold">SIN ESTADO</span>') . '<br>';
                                             echo htmlspecialchars($direccion_facturacion[0]['Pais'] ?? '') . ', C.P.' . htmlspecialchars($direccion_facturacion[0]['Codigo_Postal'] ?? '') . '<br>';
                                             ?>
                                         </p>

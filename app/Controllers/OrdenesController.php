@@ -513,10 +513,21 @@ class OrdenesController extends BaseController
         if ($rol !== 5 && $esFabricado) {
             return $this->jsonError('Solo Producción puede marcar el pedido como Fabricado.', 403);
         }
-        if ((int) $orden['id_estatus_pago'] !== 2) {
+        $pagoActual = (int) $orden['id_estatus_pago'];
+        // Órdenes canceladas o finalizadas: solo el Administrador (como en plapers_prod).
+        $enHistorial = $pagoActual === 3 || in_array((int) $orden['id_estatus_pedido'], self::ESTATUS_FINALIZADO, true);
+        if ($enHistorial && !PanelAccesos::puede('cambiar_pedido_historial', $rol)) {
+            return $this->jsonError('No tienes permiso para modificar pedidos finalizados o cancelados.', 403);
+        }
+
+        // "Pendiente" se permite sin pago; al reactivar una cancelada, el pago vuelve a Sin pagar.
+        $esPendiente = $idEstatusPedido === 1 || $idEstatusPedido === 5;
+        if (!$esPendiente && $pagoActual !== 2) {
             return $this->jsonError('La orden debe estar PAGADA para modificar el estatus del pedido.');
         }
-        if ((int) $orden['id_estatus_pedido'] === $idEstatusPedido) {
+        $nuevoPago = $esPendiente && $pagoActual === 3 ? 1 : null;
+
+        if ((int) $orden['id_estatus_pedido'] === $idEstatusPedido && $nuevoPago === null) {
             return $this->jsonError('El pedido ya tiene el estatus "' . $estatus['estatus_pedido'] . '".');
         }
 
@@ -534,7 +545,7 @@ class OrdenesController extends BaseController
 
         $texto = trim((string) $this->request->getPost('mensaje'));
 
-        if (!$ordenModel->cambiaEstatusPedido($idOrden, $idEstatusPedido, (int) $session->get('User_ID'), $fechaEntrega, $texto !== '' ? $texto : null)) {
+        if (!$ordenModel->cambiaEstatusPedido($idOrden, $idEstatusPedido, (int) $session->get('User_ID'), $fechaEntrega, $texto !== '' ? $texto : null, $nuevoPago)) {
             return $this->jsonError('No se pudo actualizar el pedido, intenta de nuevo.', 500);
         }
 
@@ -552,6 +563,7 @@ class OrdenesController extends BaseController
             'correo'            => $correo,
             'id_estatus_pedido' => $idEstatusPedido,
             'estatus_pedido'    => $estatus['estatus_pedido'],
+            'id_estatus_pago'   => $nuevoPago ?? $pagoActual,
             'fecha_produccion'  => in_array($idEstatusPedido, self::ESTATUS_PRODUCCION, true) ? date('Y-m-d') : null,
             'sale_de_activas'   => $saleDeActivas,
         ]);
@@ -815,15 +827,15 @@ class OrdenesController extends BaseController
             // Estado
             $Id_Estado = $row->estado;
             $arr_estado = $this->estado($Id_Estado);
-            $estado = $arr_estado[0]['Nombre_Estado'];
+            $estado = $arr_estado[0]['Nombre_Estado'] ?? null;
             // Pais
             $Id_Pais = $row->pais;
             $arr_pais = $this->pais($Id_Pais);
-            $pais = $arr_pais[0]['Nombre_Pais'];
+            $pais = $arr_pais[0]['Nombre_Pais'] ?? null;
             // USO CFDI
             $Id_Uso = $row->uso;
             $arr_uso = $this->uso_cfdi($Id_Uso);
-            $uso_cfdi = $arr_uso[0]['nombre_uso'];
+            $uso_cfdi = $arr_uso[0]['nombre_uso'] ?? null;
 
             $direccion_facturacion[] = (object)[
                 "Id_Facturacion" => $row->id_facturacion,

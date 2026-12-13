@@ -389,7 +389,7 @@ class UserController extends BaseController
             ]);
         }
 
-        $required = ['Recibe', 'Calle', 'Numero', 'Colonia', 'Municipio', 'Codigo_Postal', 'Pais', 'Telefono'];
+        $required = ['Recibe', 'Calle', 'Numero', 'Colonia', 'Municipio', 'Estado', 'Codigo_Postal', 'Pais', 'Telefono'];
 
         foreach ($required as $field) {
             if (empty($data[$field])) {

@@ -7,6 +7,7 @@
     const PERMISOS = <?= json_encode([
         'ficha_pago'   => PanelAccesos::puede('ficha_pago'),
         'cambiar_pago' => PanelAccesos::puede('cambiar_pago'),
+        'cambiar_pedido_historial' => PanelAccesos::puede('cambiar_pedido_historial'),
         'cotizar'      => PanelAccesos::puede('cotizar'),
         'ver_importes' => PanelAccesos::puede('ver_importes'),
     ]) ?>;
@@ -16,15 +17,15 @@
     ========================================================== */
     const CLASES_PAGO = {
         1: 'bg-warning text-dark', // Sin pagar
-        2: 'bg-success',           // Pagado
+        2: 'bg-success text-white',           // Pagado
         3: 'bg-danger'             // Cancelado
     };
     const CLASES_PEDIDO = {
-        1: 'bg-secondary', 5: 'bg-secondary',       // Pendiente
-        2: 'bg-primary',   6: 'bg-primary',         // En producción
+        1: 'bg-secondary text-white', 5: 'bg-secondary text-white',       // Pendiente
+        2: 'bg-primary text-white',   6: 'bg-primary text-white',         // En producción
         3: 'bg-info text-dark', 7: 'bg-info text-dark', // Fabricado
-        4: 'bg-dark',                               // Enviado
-        8: 'bg-success',   9: 'bg-success'          // Finalizado
+        4: 'bg-dark text-white',                               // Enviado
+        8: 'bg-success text-white',   9: 'bg-success text-white'          // Finalizado
     };
 
     const badgePago = (id, texto) =>
@@ -423,6 +424,31 @@
         if (!PERMISOS.cambiar_pago) tablaActivas.column(12).visible(false);
     };
 
+    /** Celda "Modificar pedido" de finalizadas/canceladas (solo Administrador, como en plapers_prod). */
+    const celdaModificarPedidoHistorial = (orden) => {
+        estadoOrdenes[orden.id_orden] = {
+            pago: Number(orden.id_estatus_pago),
+            pedido: Number(orden.id_estatus_pedido)
+        };
+        if (!PERMISOS.cambiar_pedido_historial) {
+            return '<td class="text-center text-muted">—</td>';
+        }
+        const opciones = generarOpcionesEstatusPedido({ Cat_Tipo_Envio: orden.cat_tipo_envio || [] }, <?= (int) $session->Rol ?>);
+        return `
+            <td>
+                <select class="form-select form-select-sm" onchange="cambiarEstatusPedido(${orden.id_orden}, this)">
+                    ${opciones}
+                </select>
+            </td>`;
+    };
+
+    /** Oculta en finalizadas/canceladas las columnas que el rol no usa. */
+    const ocultarColumnasHistorial = () => {
+        const tabla = $("#tablaRegistros").DataTable();
+        if (!PERMISOS.ficha_pago) tabla.column(11).visible(false);
+        if (!PERMISOS.cambiar_pedido_historial) tabla.column(12).visible(false);
+    };
+
     const obtenerOrdenesFinalizadas = async (rangoFechaInicio, rangoFechaFin) => {
         const formData = new FormData();
         formData.append('rango_fecha_inicio', rangoFechaInicio);
@@ -473,7 +499,6 @@
                 <th class="text-center">FECHA ENTREGA PRODUCCIÓN</th>
                 <th class="text-center">VER PEDIDO</th>
                 <th class="text-center">VER FICHA DE PAGO</th>
-                <th class="text-center">MODIFICAR PAGO</th>
                 <th class="text-center">MODIFICAR PEDIDO</th>
                 <th class="text-center">DESCARGAR EXCEL</th>
             </tr>
@@ -488,14 +513,13 @@
                 <td class="text-center">${orden.tipo_pago}</td>
                 <td class="text-center"><i class="fa-solid fa-file-pdf fa-2x"></i></td>
                 <td class="text-center">${orden.id_tipo_envio == 1 ? 'SI' : 'NO'}</td>
-                <td class="text-center">${badgePago(orden.id_estatus_pago, orden.estatus_pago)}</td>
-                <td class="text-center">${badgePedido(orden.id_estatus_pedido, orden.estatus_pedido)}</td>
+                <td class="text-center text-white">${badgePago(orden.id_estatus_pago, orden.estatus_pago)}</td>
+                <td class="text-center text-white">${badgePedido(orden.id_estatus_pedido, orden.estatus_pedido)}</td>
                 <td class="text-center">${orden.fecha_pedido}</td>
                 <td class="text-center">${orden.fecha_produccion}</td>
                 <td class="text-center"><a href="/panel/ordenes/productos/${orden.id_orden}"><i class="fa-solid fa-eye fa-2x"></i></a></td>
                 <td class="text-center">${PERMISOS.ficha_pago ? `<a href="/panel/ordenes/orden/${orden.id_orden}"><i class="fa-regular fa-file-lines fa-2x"></i></a>` : ''}</td>
-                <td><select></select></td>
-                <td><select></select></td>
+                ${celdaModificarPedidoHistorial(orden)}
                 <td class="text-center">
                     <a href="/panel/ordenes/excel/${orden.id_orden}" title="Descargar Excel de la orden #${orden.id_orden}">
                         <i class="fa-solid fa-file-excel fa-2x text-success"></i>
@@ -611,11 +635,11 @@
                         orderable: false
                     }, // #
                     {
-                        targets: [11, 12, 13, 14],
+                        targets: [11, 12, 13],
                         orderable: false
                     }, // icono y select
                     {
-                        targets: [11, 12, 13, 14],
+                        targets: [11, 12, 13],
                         searchable: false
                     } // no filtrar
                 ],
@@ -649,6 +673,8 @@
             .buttons()
             .container()
             .appendTo("#tablaRegistros_wrapper .col-md-6:eq(0)");
+
+        ocultarColumnasHistorial();
        
     };
 
@@ -688,8 +714,8 @@
         let response = await obtenerOrdenesCanceladas(fecha_inicio, fecha_fin);
         const ordenes = response.data;
         var contenido = `
-        <table id="tablaRegistros" class="table table-bordered table-striped">  
-        <thead class="bg-success text-white">
+        <table id="tablaRegistros" class="table table-bordered table-striped">
+        <thead class="bg-danger text-white">
             <tr>
                 <th class="text-center">#</th>
                 <th class="text-center">ORDEN</th>
@@ -703,7 +729,6 @@
                 <th class="text-center">FECHA ENTREGA PRODUCCIÓN</th>
                 <th class="text-center">VER PEDIDO</th>
                 <th class="text-center">VER FICHA DE PAGO</th>
-                <th class="text-center">MODIFICAR PAGO</th>
                 <th class="text-center">MODIFICAR PEDIDO</th>
                 <th class="text-center">DESCARGAR EXCEL</th>
             </tr>
@@ -718,14 +743,13 @@
                 <td class="text-center">${orden.tipo_pago}</td>
                 <td class="text-center"><i class="fa-solid fa-file-pdf fa-2x"></i></td>
                 <td class="text-center">${orden.id_tipo_envio == 1 ? 'SI' : 'NO'}</td>
-                <td class="text-center">${badgePago(orden.id_estatus_pago, orden.estatus_pago)}</td>
-                <td class="text-center">${badgePedido(orden.id_estatus_pedido, orden.estatus_pedido)}</td>
+                <td class="text-center text-white">${badgePago(orden.id_estatus_pago, orden.estatus_pago)}</td>
+                <td class="text-center text-white">${badgePedido(orden.id_estatus_pedido, orden.estatus_pedido)}</td>
                 <td class="text-center">${orden.fecha_pedido}</td>
                 <td class="text-center">${orden.fecha_produccion || ''}</td>
                 <td class="text-center"><a href="/panel/ordenes/productos/${orden.id_orden}"><i class="fa-solid fa-eye fa-2x"></i></a></td>
                 <td class="text-center">${PERMISOS.ficha_pago ? `<a href="/panel/ordenes/orden/${orden.id_orden}"><i class="fa-regular fa-file-lines fa-2x"></i></a>` : ''}</td>
-                <td><select></select></td>
-                <td><select></select></td>
+                ${celdaModificarPedidoHistorial(orden)}
                 <td class="text-center">
                     <a href="/panel/ordenes/excel/${orden.id_orden}" title="Descargar Excel de la orden #${orden.id_orden}">
                         <i class="fa-solid fa-file-excel fa-2x text-success"></i>
@@ -841,11 +865,11 @@
           orderable: false
         }, // #
         {
-          targets: [11, 12, 13, 14],
+          targets: [11, 12, 13],
           orderable: false
         }, // icono y select
         {
-          targets: [11, 12, 13, 14],
+          targets: [11, 12, 13],
           searchable: false
         } // no filtrar
         ],
@@ -879,6 +903,8 @@
       .buttons()
       .container()
       .appendTo("#tablaRegistros_wrapper .col-md-6:eq(0)");
+
+      ocultarColumnasHistorial();
     };
 
     /* ==========================================================
@@ -943,7 +969,9 @@
             if (conGuia) {
                 html += `
                     <label class="form-label fw-bold" for="estGuia">Número(s) de guía</label>
-                    <input id="estGuia" class="form-control mb-3" maxlength="200" placeholder="Se agrega al mensaje automáticamente">`;
+                    <input id="estGuia" class="form-control mb-3" maxlength="200" placeholder="Se agrega al mensaje automáticamente">
+                    <label class="form-label fw-bold" for="estLink">Link para rastrearlo</label>
+                    <input id="estLink" type="url" class="form-control mb-3" maxlength="300" placeholder="Link de la paquetería (se agrega al mensaje automáticamente)">`;
             }
             html += `
                 <label class="form-label fw-bold" for="estAsunto">Asunto</label>
@@ -979,9 +1007,24 @@
                     });
                 }
 
-                // Sin correo, el asunto y la guía no hacen falta.
+                // El link de rastreo se escribe en la línea "Link para rastrearlo:" del mensaje.
+                const link = document.getElementById('estLink');
+                if (link && mensaje) {
+                    const patronLink = /(Link para rastrearlo:)[^\n]*/i;
+                    if (!patronLink.test(mensaje.value)) {
+                        const patronGuia = /(N[úu]mero\(s\) de gu[íi]a:[^\n]*)/i;
+                        mensaje.value = patronGuia.test(mensaje.value)
+                            ? mensaje.value.replace(patronGuia, '$1\n\nLink para rastrearlo: ')
+                            : 'Link para rastrearlo: \n\n' + mensaje.value;
+                    }
+                    link.addEventListener('input', () => {
+                        mensaje.value = mensaje.value.replace(patronLink, (_, etiqueta) => `${etiqueta} ${link.value.trim()}`);
+                    });
+                }
+
+                // Sin correo, el asunto, la guía y el link no hacen falta.
                 enviarCorreo?.addEventListener('change', () => {
-                    ['estAsunto', 'estGuia'].forEach(id => {
+                    ['estAsunto', 'estGuia', 'estLink'].forEach(id => {
                         const campo = document.getElementById(id);
                         if (campo) campo.disabled = !enviarCorreo.checked;
                     });
@@ -1125,11 +1168,14 @@
         if (!idEstatus) return;
 
         const estado = estadoOrdenes[idOrden] || {};
-        if (estado.pago !== 2) {
+        const esPendiente = ESTATUS_PENDIENTE.includes(idEstatus);
+        const reactivaCancelada = esPendiente && estado.pago === 3;
+        // "Pendiente" se permite sin pago (como en plapers_prod).
+        if (!esPendiente && estado.pago !== 2) {
             Swal.fire('Orden sin pagar', 'La orden debe estar PAGADA para modificar el estatus del pedido.', 'warning');
             return;
         }
-        if (estado.pedido === idEstatus) {
+        if (estado.pedido === idEstatus && !reactivaCancelada) {
             Swal.fire('Sin cambios', `El pedido #${idOrden} ya está como "${nombre}".`, 'info');
             return;
         }
@@ -1155,7 +1201,9 @@
 
         const r = await modalCambioEstatus({
             titulo: titulos[idEstatus] || `Estatus del pedido: ${nombre}`,
-            descripcion: sinCorreo ? `El pedido #${idOrden} quedará como <strong>${escaparHtml(nombre)}</strong>.` : '',
+            descripcion: reactivaCancelada
+                ? `La orden #${idOrden} se reactivará: el pedido quedará como <strong>${escaparHtml(nombre)}</strong>, el pago como <strong>Sin pagar</strong> y regresará a Órdenes Activas.`
+                : sinCorreo ? `El pedido #${idOrden} quedará como <strong>${escaparHtml(nombre)}</strong>.` : '',
             correo,
             conFecha: ESTATUS_PRODUCCION.includes(idEstatus),
             conGuia: idEstatus === ESTATUS_ENVIADO,
@@ -1167,10 +1215,19 @@
         });
         if (!r) return;
 
+        // Finalizadas / canceladas: se recarga la lista (la orden sale si ya no le corresponde).
+        if (!tablaActivas) {
+            const path = window.location.pathname;
+            if (path === '/panel/ordenes/finalizadas') listarRegistroFinalizadas();
+            if (path === '/panel/ordenes/canceladas') listarRegistroCanceladas();
+            avisoResultado(r);
+            return;
+        }
+
         if (r.sale_de_activas) {
             quitarFila(idOrden);
         } else {
-            estadoOrdenes[idOrden] = { ...estado, pedido: Number(r.id_estatus_pedido) };
+            estadoOrdenes[idOrden] = { ...estado, pago: Number(r.id_estatus_pago), pedido: Number(r.id_estatus_pedido) };
             pintarEnFilas(`[data-pedido-orden="${idOrden}"]`, badgePedido(r.id_estatus_pedido, r.estatus_pedido));
             if (r.fecha_produccion) {
                 pintarEnFilas(`[data-produccion-orden="${idOrden}"]`, r.fecha_produccion);

@@ -184,7 +184,23 @@ class OrdenModel extends Model
         }
         $builder->orderBy("a.id_orden", "DESC");
 
-        return $builder->get()->getResult();
+        return $this->agregaCatTipoEnvio($builder->get()->getResult());
+    }
+
+    /**
+     * Agrega a cada orden el catálogo de estatus de pedido de su tipo de envío
+     * (para el select "Modificar pedido"). Se consulta una vez por tipo de envío.
+     */
+    private function agregaCatTipoEnvio(array $ordenes): array
+    {
+        $catalogos = [];
+        foreach ($ordenes as $orden) {
+            $tipo = (int) $orden->id_tipo_envio > 0 ? (int) $orden->id_tipo_envio : 1;
+            $catalogos[$tipo] ??= $this->listaEnvio($tipo);
+            $orden->cat_tipo_envio = $catalogos[$tipo];
+        }
+
+        return $ordenes;
     }
 
     public function obtieneOrdenesCanceladas($Id_Rol = 0, $RangoFechaInicio = null, $RangoFechaFin = null)
@@ -222,7 +238,7 @@ class OrdenModel extends Model
             $builder->limit(20);
         }
 
-        return $builder->get()->getResult();
+        return $this->agregaCatTipoEnvio($builder->get()->getResult());
     }
 
     public function obtieneDatosOrdenPorId($Id_Orden)
@@ -790,8 +806,9 @@ class OrdenModel extends Model
     /**
      * Cambia el estatus del pedido. Guarda la fecha y el usuario de cada etapa
      * y el texto del correo (producción, enviado o finalizado).
+     * $idEstatusPago (opcional) cambia también el pago, p. ej. al reactivar una orden cancelada.
      */
-    public function cambiaEstatusPedido(int $idOrden, int $idEstatusPedido, int $idUsuario, ?string $fechaEntrega, ?string $textoCorreo): bool
+    public function cambiaEstatusPedido(int $idOrden, int $idEstatusPedido, int $idUsuario, ?string $fechaEntrega, ?string $textoCorreo, ?int $idEstatusPago = null): bool
     {
         $ahora = date('Y-m-d H:i:s');
         $datos = [
@@ -799,6 +816,9 @@ class OrdenModel extends Model
             'id_usuario_upd'    => $idUsuario,
             'fecha_upd'         => $ahora,
         ];
+        if ($idEstatusPago !== null) {
+            $datos['id_estatus_pago'] = $idEstatusPago;
+        }
 
         switch ($idEstatusPedido) {
             case 2: // En producción

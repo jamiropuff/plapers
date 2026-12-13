@@ -117,6 +117,7 @@ $routes->get('placas/euromini', 'Placas::euromini');
 $routes->get('placas/detalle/(:num)', 'Placas::detalle/$1');
 $routes->get('placas/detalles_producto/(:num)', 'Placas::detalleJSON/$1');
 $routes->get('accesorios', 'Placas::accesorios');
+$routes->get('accesorios/detalle/(:num)', 'Placas::detalleAccesorio/$1');
 
 // Placas especiales (imagen del cliente + texto)
 $routes->get('placas/especial', 'Placas::especial');

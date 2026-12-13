@@ -350,7 +350,7 @@
             <div class="col-6 col-lg-3">
                 <div class="product-item-custom">
                     <div class="image mb-15">
-                        <img src="<?= base_url('assets/images/home-plapers/destacados-plapers/home-destacado-A.png') ?>" alt="product" class="w-100" style="border-radius: 8px;">
+                        <a href="<?= base_url('accesorios/detalle/120') ?>"><img src="<?= base_url('assets/images/home-plapers/destacados-plapers/home-destacado-A.png') ?>" alt="product" class="w-100" style="border-radius: 8px;"></a>
                     </div>
                     <div class="content">
                         <h5 class="text-white text-uppercase mb-2" style="font-size: 13px; font-weight: 500; letter-spacing: 0.5px;">PORTA PLACA AMERICANO NEGRO</h5>
@@ -362,7 +362,7 @@
             <div class="col-6 col-lg-3">
                 <div class="product-item-custom">
                     <div class="image mb-15">
-                        <img src="<?= base_url('assets/images/home-plapers/destacados-plapers/home-destacado-B.png') ?>" alt="product" class="w-100" style="border-radius: 8px;">
+                        <a href="<?= base_url('accesorios/detalle/123') ?>"><img src="<?= base_url('assets/images/home-plapers/destacados-plapers/home-destacado-B.png') ?>" alt="product" class="w-100" style="border-radius: 8px;"></a>
                     </div>
                     <div class="content">
                         <h5 class="text-white text-uppercase mb-2" style="font-size: 13px; font-weight: 500; letter-spacing: 0.5px;">PORTA PLACA AMERICANO ROJO</h5>
@@ -374,7 +374,7 @@
             <div class="col-6 col-lg-3">
                 <div class="product-item-custom">
                     <div class="image mb-15">
-                        <img src="<?= base_url('assets/images/home-plapers/destacados-plapers/home-destacado-C.png') ?>" alt="product" class="w-100" style="border-radius: 8px;">
+                        <a href="<?= base_url('accesorios/detalle/122') ?>"><img src="<?= base_url('assets/images/home-plapers/destacados-plapers/home-destacado-C.png') ?>" alt="product" class="w-100" style="border-radius: 8px;"></a>
                     </div>
                     <div class="content">
                         <h5 class="text-white text-uppercase mb-2" style="font-size: 13px; font-weight: 500; letter-spacing: 0.5px;">PORTA PLACA EUROPEO</h5>
@@ -386,7 +386,7 @@
             <div class="col-6 col-lg-3">
                 <div class="product-item-custom">
                     <div class="image mb-15">
-                        <img src="<?= base_url('assets/images/home-plapers/destacados-plapers/home-destacado-D.png') ?>" alt="product" class="w-100" style="border-radius: 8px;">
+                        <a href="<?= base_url('accesorios/detalle/121') ?>"><img src="<?= base_url('assets/images/home-plapers/destacados-plapers/home-destacado-D.png') ?>" alt="product" class="w-100" style="border-radius: 8px;"></a>
                     </div>
                     <div class="content">
                         <h5 class="text-white text-uppercase mb-2" style="font-size: 13px; font-weight: 500; letter-spacing: 0.5px;">BASE PARA PLACA</h5>
@@ -399,7 +399,7 @@
         <!-- Button -->
         <div class="row justify-content-center">
             <div class="col-auto">
-                <a href="#" class="btn-hero-pink" style="padding: 12px 40px;"><span>Ver más</span></a>
+                <a href="<?= base_url('accesorios') ?>" class="btn-hero-pink" style="padding: 12px 40px;"><span>Ver más</span></a>
             </div>
         </div>
     </div>

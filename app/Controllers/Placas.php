@@ -217,21 +217,44 @@ class Placas extends BaseController
         return $this->response->setJSON($response);
     }
 
+    /** GET accesorios: listado de accesorios (categorías 5, 6 y 7). */
     public function accesorios()
     {
-
-        $data = array(
-            'Titulo' => "Accesorios",
-            'Descripcion' => "",
-        );
+        $data = [
+            'Titulo'      => 'Accesorios',
+            'Descripcion' => 'Accesorios para tus placas.',
+            'Accesorios'  => (new ProductoModel())->listaAccesorios(),
+        ];
 
         echo view('templates/header');
         echo view('templates/nav-top');
-        // echo view('templates/sidebar-right');
-        //echo view('templates/breadcrumb',$data_breadcrumb);
-        echo view('store/accesorios');
+        echo view('store/accesorios', $data);
         echo view('templates/footer');
-        // echo view('scripts/scripts');
+        echo view('templates/close');
+    }
+
+    /** GET accesorios/detalle/{id}: detalle del accesorio con "Agregar al carrito". */
+    public function detalleAccesorio($idProducto = null)
+    {
+        $accesorio = (new ProductoModel())->buscaAccesorio((int) $idProducto);
+
+        if (!$accesorio) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound('No se encontró el accesorio.');
+        }
+
+        // Foto de ejemplo (EJ_<foto>), si existe.
+        $ejemplo = 'EJ_' . $accesorio['foto'];
+        $accesorio['ejemplo'] = is_file(FCPATH . 'fotos/' . $accesorio['id_subcategoria'] . '/' . $ejemplo) ? $ejemplo : null;
+
+        $data = [
+            'Titulo'    => $accesorio['nom_producto'],
+            'Accesorio' => $accesorio,
+        ];
+
+        echo view('templates/header');
+        echo view('templates/nav-top');
+        echo view('store/accesorio_detalle', $data);
+        echo view('templates/footer');
         echo view('templates/close');
     }
 }

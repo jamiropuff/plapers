@@ -68,6 +68,45 @@ class ProductoModel extends Model
         return $builder->get()->getResultArray();
     }
 
+    /* ========================= ACCESORIOS ========================= */
+
+    /** Categorías de accesorios (sin personalización): base, porta placa americano y europeo. */
+    public const CATEGORIAS_ACCESORIOS = [5, 6, 7];
+
+    private function consultaAccesorios()
+    {
+        return $this->db->table('cat_productos cp')
+            ->select('
+                cp.id_producto, cp.nom_producto, cp.descripcion, cp.precio_unitario,
+                cp.foto, cp.clave, cp.activo,
+                cc.id_categoria, cc.nom_categoria,
+                cs.id_subcategoria, cs.nom_subcategoria
+            ')
+            ->join('cat_categorias cc', 'cp.id_categoria = cc.id_categoria')
+            ->join('cat_subcategorias cs', 'cp.id_subcategoria = cs.id_subcategoria')
+            ->whereIn('cp.id_categoria', self::CATEGORIAS_ACCESORIOS)
+            ->where('cp.activo', 1);
+    }
+
+    /** Accesorios activos, como en plapers_prod (Producto::lista_accesorios). */
+    public function listaAccesorios(): array
+    {
+        return $this->consultaAccesorios()
+            ->orderBy('cs.nom_subcategoria', 'ASC')
+            ->orderBy('cp.nom_producto', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
+    /** Un accesorio activo por id, o null si no existe o no es accesorio. */
+    public function buscaAccesorio(int $idProducto): ?array
+    {
+        return $this->consultaAccesorios()
+            ->where('cp.id_producto', $idProducto)
+            ->get()
+            ->getRowArray() ?: null;
+    }
+
     public function agrega_producto(
         $Nom_Producto,
         $Id_Categoria,

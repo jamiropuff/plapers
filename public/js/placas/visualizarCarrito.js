@@ -221,14 +221,18 @@ function renderizarCarrito() {
 
 
 
+        // Los accesorios no llevan personalización: sin color, distribución ni acabado.
+        const opcionesPlaca = producto.personalizacion ? `
+                <div>Color: <div class="selector-color--item selector-color-${escapar(p.color ?? '')}" style="min-width:25px; min-height: 25px; vertical-align: middle;"></div></div>
+                <div>Distribución: <img class="" src="${BASE_URL}/img/posiciones/p${escapar(p.posicion ?? '')}.png" style="width: 50px; border: 1px solid #ffffff; border-radius: 5px;"></div>
+                <div>Acabado: ${escapar(p.acabado ?? '')}</div>` : '';
+
         const detalles = `
             <div>
                 <h4>${escapar(producto.nom_producto)}</h4>
                 <div class="text-white">${escapar(producto.nom_categoria)}</div>
                 ${lineas}
-                <div>Color: <div class="selector-color--item selector-color-${escapar(p.color ?? '')}" style="min-width:25px; min-height: 25px; vertical-align: middle;"></div></div>
-                <div>Distribución: <img class="" src="${BASE_URL}/img/posiciones/p${escapar(p.posicion ?? '')}.png" style="width: 50px; border: 1px solid #ffffff; border-radius: 5px;"></div>
-                <div>Acabado: ${escapar(p.acabado ?? '')}</div>
+                ${opcionesPlaca}
             </div>`;
 
         if (esMovil) {

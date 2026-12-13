@@ -165,6 +165,20 @@ class Cliente extends BaseController
                     ->with('checkout_address_error', 'Tu sesión no contiene un token válido.');
             }
 
+            // Validación en servidor: algunos navegadores (p. ej. el autocompletado de Safari)
+            // envían el formulario sin Estado/País, lo que deja direcciones incompletas.
+            $obligatorios = ['recibe', 'calle', 'numero', 'telefono', 'colonia', 'municipio', 'codigo_postal'];
+            foreach ($obligatorios as $campo) {
+                if (trim((string) $this->request->getPost('entrega_' . $campo)) === '') {
+                    return redirect()->to(base_url('carrito/paso2'))
+                        ->with('checkout_address_error', 'Completa todos los datos obligatorios de tu domicilio de entrega.');
+                }
+            }
+            if ((int) $this->request->getPost('entrega_estado') < 1 || (int) $this->request->getPost('entrega_pais') < 1) {
+                return redirect()->to(base_url('carrito/paso2'))
+                    ->with('checkout_address_error', 'Selecciona el Estado y el País de tu domicilio de entrega.');
+            }
+
             $resultado = $usuarioModel->registra_direccion(
                 $token,
                 $this->request->getPost('entrega_recibe'),

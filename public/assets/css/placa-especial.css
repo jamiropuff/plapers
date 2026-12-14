@@ -40,7 +40,7 @@
 /* Orden de capas: placa blanca > imagen > barrenos > acabado (DOM) > texto (z-index 3). */
 
 /* ---------------- Editor ---------------- */
-.editor-especial { margin-bottom: 28px; }
+.editor-especial { margin-top: -55px; margin-bottom: 0px; }
 
 .editor-especial__placa {
     position: relative;
@@ -96,11 +96,11 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-top: 12px;
+    margin-top: 4px;
 }
 
 .editor-especial__estado {
-    margin-top: 8px;
+    margin-top: 4px;
     font-size: .85rem;
     color: #f0ad4e;
 }

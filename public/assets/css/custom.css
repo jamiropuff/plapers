@@ -4,6 +4,12 @@
   --color-principal: #DD0C5D;
 }
 
+.btn-bg-imagen {
+  font-size: 0.8rem;
+  padding: 4px 7px;
+  height: 32px;
+}
+
 .mb-80 {
   margin-bottom: 80px;
 }

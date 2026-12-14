@@ -23,10 +23,10 @@
                                                 </div>
                                                 <input type="file" id="editorEspecialArchivo" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden>
                                                 <div class="editor-especial__botones">
-                                                    <button type="button" class="btn btn-warning" id="btnEspecialArchivo">Seleccionar archivo</button>
-                                                    <button type="button" class="btn btn-info" id="btnEspecialZoomMas">Zoom +</button>
-                                                    <button type="button" class="btn btn-info" id="btnEspecialZoomMenos">Zoom -</button>
-                                                    <button type="button" class="btn btn-primary" id="btnEspecialGenerar">Generar imagen final</button>
+                                                    <button type="button" class="btn btn-warning btn-bg-imagen" id="btnEspecialArchivo">Seleccionar archivo</button>
+                                                    <button type="button" class="btn btn-info btn-bg-imagen" id="btnEspecialZoomMas">Zoom +</button>
+                                                    <button type="button" class="btn btn-info btn-bg-imagen" id="btnEspecialZoomMenos">Zoom -</button>
+                                                    <button type="button" class="btn btn-danger btn-bg-imagen" id="btnEspecialGenerar">Generar imagen final</button>
                                                 </div>
                                                 <div class="editor-especial__estado" id="editorEspecialEstado">Arrastra la imagen para encuadrarla; usa la rueda del mouse o los botones para el zoom.</div>
                                             </div>

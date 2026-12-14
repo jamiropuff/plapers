@@ -168,8 +168,13 @@ $pagoCancelado = service('request')->getGet('pago') === 'cancelado';
         }
 
         $terminado = (int) $producto['id_terminado'];
+        $idSubcategoria = (int) ($producto['id_subcategoria'] ?? 0);
+        // Charola SC3: imagen propia del producto y opaca, va detrás de la imagen del cliente.
+        $acabadoDetras = $terminado === 2 && $idSubcategoria === 3;
         if ($terminado === 1) {
             $imgAcabado = 'acabado/' . $idCategoria . '/acabado-' . $idColor . '.png';
+        } elseif ($acabadoDetras) {
+            $imgAcabado = 'acabado/' . $idCategoria . '/acabado-ch-' . (int) $producto['id_producto'] . '.png';
         } elseif ($terminado === 2) {
             $imgAcabado = 'acabado/' . $idCategoria . '/acabado-ch.png';
         } else {
@@ -191,11 +196,16 @@ $pagoCancelado = service('request')->getGet('pago') === 'cancelado';
                         <?php endforeach; ?>
                         <div class="imgs-zoom-area" style="position: relative; top:0; left:0; width:100%;">
                             <img class="placa--img" src="<?= esc($producto['foto']) ?>" alt="<?= esc($producto['nom_producto']) ?>" style="position: relative; top:0; left:0; width:100%;">
+                            <?php if ($acabadoDetras): ?>
+                                <img src="<?= base_url($imgAcabado) ?>" alt="" style="position: absolute; top:0; left:0; width:100%; height:100%;">
+                            <?php endif; ?>
                             <?php if (!empty($producto['imagen_url'])): ?>
                                 <img class="placa-especial-fondo" src="<?= esc($producto['imagen_url']) ?>" alt="Diseño de la placa especial">
                                 <div class="placa-especial-barrenos"><span></span><span></span><span></span><span></span></div>
                             <?php endif; ?>
-                            <img src="<?= base_url($imgAcabado) ?>" alt="" style="position: absolute; top:0; left:0; width:100%; height:100%;">
+                            <?php if (!$acabadoDetras): ?>
+                                <img src="<?= base_url($imgAcabado) ?>" alt="" style="position: absolute; top:0; left:0; width:100%; height:100%;">
+                            <?php endif; ?>
                         </div>
                     </div>
                 <?php endif; ?>

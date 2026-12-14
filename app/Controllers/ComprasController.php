@@ -111,7 +111,7 @@ class ComprasController extends BaseController
         }
 
         $productos = $db->table('t_orden_producto a')
-            ->select('a.*, b.id_categoria, c.color, c.hex')
+            ->select('a.*, b.id_categoria, b.id_subcategoria, c.color, c.hex')
             ->join('cat_productos b', 'a.id_producto = b.id_producto', 'left')
             ->join('cat_colores c', 'a.id_color = c.id_color', 'left')
             ->where('a.id_orden', (int) $orden['id_orden'])

@@ -485,6 +485,9 @@ function generarVistaPlaca(producto) {
            <div class="placa-especial-barrenos"><span></span><span></span><span></span><span></span></div>`
         : '';
 
+    // El acabado charola SC3 es opaco: va detrás de la imagen del cliente para no taparla.
+    const acabadoDetras = acabado === 2 && Number(idSubcategoria) === 3;
+
     return `
         <div class="placa-preview categoria-${escapar(idCategoria)}${esEspecial(producto) ? ' placa-preview--especial' : ''}">
 
@@ -499,9 +502,10 @@ function generarVistaPlaca(producto) {
                     alt="${escapar(producto.nom_producto || 'Placa personalizada')}"
                     loading="lazy"
                 >
+                ${acabadoDetras ? imagenAcabado : ''}
                 ${capaEspecial}
 
-                ${imagenAcabado}
+                ${acabadoDetras ? '' : imagenAcabado}
             </div>
 
         </div>

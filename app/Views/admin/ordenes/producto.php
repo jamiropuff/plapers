@@ -254,8 +254,13 @@ and will not be executed when the code is run. */
 
                     //echo "acabado: ".$acabado."<br>";
 
+                    // Charola SC3: imagen propia del producto y opaca, va detrás de la imagen del cliente.
+                    $acabadoDetras = $acabado == 2 && (int) ($producto['id_subcategoria'] ?? 0) === 3;
+
                     if (isset($acabado) && $acabado == 1) {
                         $img_acabado = "acabado/" . $id_categoria . "/acabado-" . $id_color . ".png";
+                    } elseif ($acabadoDetras) {
+                        $img_acabado = "acabado/" . $id_categoria . "/acabado-ch-" . (int) $id_producto . ".png";
                     } elseif ($acabado == 2) {
                         $img_acabado = "acabado/" . $id_categoria . "/acabado-ch.png";
                     } else {
@@ -279,11 +284,16 @@ and will not be executed when the code is run. */
                                 <?php } ?>
                                 <div class="imgs-zoom-area" style="position: relative; top:0; left: 0; width: 100%;">
                                     <img class="placa--img" id="zoom_03" src="<?= $producto['foto'] ?>" alt style="position: relative; top:0; left: 0;" />
+                                    <?php if ($acabadoDetras) { ?>
+                                        <img src="<?= base_url() ?>/<?php echo $img_acabado; ?>" style="position: absolute; top:0; left: 0; width:100%; height:100%;" />
+                                    <?php } ?>
                                     <?php if ($esEspecial) { ?>
                                         <img class="placa-especial-fondo" src="<?= base_url('placas/especial/imagen/' . rawurlencode($imagenEspecial)) ?>" alt="Diseño del cliente" />
                                         <div class="placa-especial-barrenos"><span></span><span></span><span></span><span></span></div>
                                     <?php } ?>
-                                    <img src="<?= base_url() ?>/<?php echo $img_acabado; ?>" style="position: absolute; top:0; left: 0; width:100%; height:100%;" />
+                                    <?php if (!$acabadoDetras) { ?>
+                                        <img src="<?= base_url() ?>/<?php echo $img_acabado; ?>" style="position: absolute; top:0; left: 0; width:100%; height:100%;" />
+                                    <?php } ?>
                                 </div>
                             </div>
 

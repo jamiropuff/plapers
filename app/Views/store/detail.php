@@ -38,12 +38,13 @@
 
                                             <div class="imgs-zoom-area" style="position: relative; top:0; left:0;">
                                                 <img class="placa--img" id="zoom_03" src="" data-zoom-image="" alt="" style="position: relative; top:0; left:0;" />
+                                                <!-- Charola SC3 va antes del fondo especial para quedar detrás de la imagen del cliente -->
+                                                <img id="acabadoCharolaSC3" style="position: absolute; top:0; left:0; display:none;" src="" />
                                                 <?php if ($Especial): ?>
                                                     <img id="fondoEspecial" class="placa-especial-fondo" alt="" hidden>
                                                     <div id="barrenosEspecial" class="placa-especial-barrenos" hidden><span></span><span></span><span></span><span></span></div>
                                                 <?php endif; ?>
                                                 <img id="acabadoCordonSC2" style="position: absolute; top:0; left:0; display:none;" src="" />
-                                                <img id="acabadoCharolaSC3" style="position: absolute; top:0; left:0; display:none;" src="" />
                                                 <img id="acabadoCharolaSC4" style="position: absolute; top:0; left:0; display:none;" src="" />
                                                 <img id="acabadoPlano" style="position: absolute; top:0; left:0; display:none;" src="" />
                                             </div>

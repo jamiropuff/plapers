@@ -300,13 +300,24 @@
 
 /*******************************************/
 /* Placa */
+/* Móvil y tableta: la placa queda en el flujo, arriba de la configuración */
 .placa-sticky {
-  position: fixed;
-  top: 180px;
-  /* Espacio debajo del menú */
-  z-index: 10;
+  position: relative;
+  top: auto;
+  z-index: 1;
   width: 100%;
   margin-bottom: 25px;
+}
+
+/* Desktop: la placa se queda fija a la izquierda mientras se configura */
+@media (min-width: 992px) {
+  .placa-sticky {
+    position: fixed;
+    top: 180px;
+    /* Espacio debajo del menú */
+    z-index: 10;
+    width: 100%;
+  }
 }
 
 .placa-sticky-out {
@@ -316,12 +327,6 @@
   z-index: 10;
   width: auto;
   margin-bottom: 25px;
-}
-
-@media (max-width: 767px) {
-  .placa-sticky {
-    top: 75px;
-  }
 }
 
 /* Contenedor de la previsualización */
@@ -352,9 +357,20 @@
   white-space: nowrap;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 991.98px) {
   #placa {
     max-width: 100%;
+    margin: 0 auto;
+  }
+  .editor-especial__placa {
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    height: 186px !important;
+  }
+
+  /* Libera el menú superior (mismo espacio que el carrito: pt-130) */
+  #contenedorProductoDetalle {
+    padding-top: 130px;
   }
 }
 

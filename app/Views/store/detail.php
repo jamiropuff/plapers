@@ -9,7 +9,7 @@
                             <div class="row">
 
                                 <!-- ===== COLUMNA IZQUIERDA: PLACA ===== -->
-                                <div class="col-md-5 col-sm-5 col-xs-12" style="position: relative;">
+                                <div class="col-12 col-lg-5 mb-4 mb-lg-0" style="position: relative;">
                                     <div class="placa-sticky">
                                         <?php if ($Especial): ?>
                                             <!-- Editor de la imagen de la placa especial -->
@@ -54,7 +54,7 @@
                                 </div>
 
                                 <!-- ===== COLUMNA DERECHA ===== -->
-                                <div class="col-md-7 col-sm-7 col-xs-12">
+                                <div class="col-12 col-lg-7">
 
                                     <div id="disena">
 
@@ -1222,8 +1222,13 @@
     if (!placa || !contenedor) return;
 
     function limitarPlaca() {
-        const esMovil = window.innerWidth <= 767;
-        const topOriginal = esMovil ? 75 : 180;
+        // En móvil y tableta la placa va en el flujo (arriba de la configuración).
+        if (window.innerWidth < 992) {
+            placa.style.top = '';
+            return;
+        }
+
+        const topOriginal = 180;
         const margenInferior = 20;
 
         const rectContenedor = contenedor.getBoundingClientRect();

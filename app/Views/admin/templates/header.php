@@ -33,6 +33,7 @@
   <!-- Fuentes CSS -->
   <link href="<?= base_url() ?>/assets/css/fonts.css" rel="stylesheet">
   <!-- Placas CSS -->
+   <link href="<?= base_url() ?>/assets/css/main.build.css" rel="stylesheet">
   <link href="<?= base_url() ?>/assets/css/placas.css" rel="stylesheet">
   <link href="<?= base_url() ?>/assets/css/placa-especial.css" rel="stylesheet">
   <!-- Custom CSS -->

@@ -225,21 +225,21 @@ $puedeCotizar = $PuedeCotizar ?? true;
 variables , , and , but the assignments are currently commented
 out using double forward slashes (//). This means that these lines of code are not currently active
 and will not be executed when the code is run. */
-                    // $id_categoria = 4;
+                    // $id_categoria = 3;
                     // $id_posicion = 4;
                     // $id_color = 1;
 
-                    // $texto_linea1 = "GUILLERM";
+                    // $texto_linea1 = "GUILLERMO";
                     // $fuente_linea1 = 4;
-                    // $caracteres_linea1 = 8;
+                    // $caracteres_linea1 = 9;
                     
-                    // $texto_linea2 = "";
-                    // $fuente_linea2 = "";
-                    // $caracteres_linea2 = "";
+                    // $texto_linea2 = "GUILLERMOCONDER";
+                    // $fuente_linea2 = 8;
+                    // $caracteres_linea2 = 15;
 
-                    // $texto_linea3 = "";
-                    // $fuente_linea3 = "";
-                    // $caracteres_linea3 = "";
+                    // $texto_linea3 = "GUILLERMOCONDER";
+                    // $fuente_linea3 = 8;
+                    // $caracteres_linea3 = 15;
 
 
 
@@ -267,13 +267,13 @@ and will not be executed when the code is run. */
                         $img_acabado = "acabado/" . $id_categoria . "/acabado-pl.png";
                     }
 
-                    // $producto['foto'] = "https://plapers.com.mx/public/fotos/10/EUR_62.png";
+                    // $producto['foto'] = "https://plapers.com.mx/public/fotos/7/EUM_118.png";
 
                     ?>
 
                     <div class="card-body">
                         <div class="row mt-20">
-                            <div class="col-md-5 col-sm-5 col-xs-12 categoria-<?php echo $id_categoria; ?>" id="placa">
+                            <div class="col-md-5 col-sm-5 col-xs-12 align-self-start categoria-<?php echo $id_categoria; ?>" id="placa">
                                 <div style="text-transform: uppercase;" class="<?php echo $claseL1; ?>"><?php echo $texto_linea1; ?></div>
                                 <?php if (!empty($texto_linea2)) { ?>
                                     <div style="text-transform: uppercase;" class="<?php echo $claseL2; ?>"><?php echo $texto_linea2; ?></div>
@@ -390,18 +390,18 @@ and will not be executed when the code is run. */
                                         </td>
 
                                         <td class="text-center align-middle"><?= $texto_linea1; ?></td>
-                                        <td class="text-center align-middle"><?= $fuente_linea1; ?></td>
+                                        <td class="text-center align-middle"><?= esc($producto['fuente1'] ?? $fuente_linea1); ?></td>
                                         <td class="text-center align-middle"><?= $caracteres_linea1; ?></td>
 
                                         <?php if (!empty($texto_linea2)) { ?>
                                             <td class="text-center align-middle"><?= $texto_linea2; ?></td>
-                                            <td class="text-center align-middle"><?= $fuente_linea2; ?></td>
+                                            <td class="text-center align-middle"><?= esc($producto['fuente2'] ?? $fuente_linea2); ?></td>
                                             <td class="text-center align-middle"><?= $caracteres_linea2; ?></td>
                                         <?php } ?>
 
                                         <?php if (!empty($texto_linea3)) { ?>
                                             <td class="text-center align-middle"><?= $texto_linea3; ?></td>
-                                            <td class="text-center align-middle"><?= $fuente_linea3; ?></td>
+                                            <td class="text-center align-middle"><?= esc($producto['fuente3'] ?? $fuente_linea3); ?></td>
                                             <td class="text-center align-middle"><?= $caracteres_linea3; ?></td>
                                         <?php } ?>
 

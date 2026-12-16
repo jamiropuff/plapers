@@ -13,6 +13,24 @@
     ]) ?>;
 
     /* ==========================================================
+       Compra mixta: la orden especial se muestra como 1349(1348)
+       y la normal lleva el aviso "+ especial #1349" (se envían juntas).
+    ========================================================== */
+    function folioOrden(idOrden, idLigada, idEspecial) {
+        let html = Number(idLigada) > 0
+            ? `${idOrden}<span class="text-muted" title="Ligada a la orden #${idLigada}: se envían juntas">(${idLigada})</span>`
+            : `${idOrden}`;
+
+        if (Number(idEspecial) > 0) {
+            html += `<br><a href="/panel/ordenes/productos/${idEspecial}" class="badge bg-dark text-white text-decoration-none mt-1" title="Misma compra: placas especiales en la orden #${idEspecial}. Se envían juntas.">
+                        <i class="fa-solid fa-link"></i> + especial #${idEspecial}
+                     </a>`;
+        }
+
+        return html;
+    }
+
+    /* ==========================================================
        Estatus con color (mismos colores que ve el cliente)
     ========================================================== */
     const CLASES_PAGO = {
@@ -224,7 +242,7 @@
             contenido += `
                 <tr data-orden="${orden.Id_Orden}">
                     <td>${i++}</td>
-                    <td>${orden.Id_Orden}${indicadorEspecial}</td>
+                    <td>${folioOrden(orden.Id_Orden, orden.Id_Orden_Ligada, orden.Orden_Especial)}${indicadorEspecial}</td>
                     <td>${orden.Nombre} ${orden.Paterno} ${orden.Materno}</td>
                     <td class="text-center">${orden.Tipo_Pago}<br> ${comprobante_pago_thumb} ${modal}</td>
                     <td>${situacion_fiscal}</td>
@@ -508,7 +526,7 @@
         ${ordenes.map((orden, index) => `
             <tr>
                 <td>${index + 1}</td>
-                <td>${orden.id_orden}</td>
+                <td>${folioOrden(orden.id_orden, orden.id_orden_ligada, orden.orden_especial)}</td>
                 <td>${orden.nombres} ${orden.paterno} ${orden.materno}</td>
                 <td class="text-center">${orden.tipo_pago}</td>
                 <td class="text-center"><i class="fa-solid fa-file-pdf fa-2x"></i></td>
@@ -738,7 +756,7 @@
         ${ordenes.map((orden, index) => `
             <tr>
                 <td>${index + 1}</td>
-                <td>${orden.id_orden}</td>
+                <td>${folioOrden(orden.id_orden, orden.id_orden_ligada, orden.orden_especial)}</td>
                 <td>${orden.nombres} ${orden.paterno} ${orden.materno}</td>
                 <td class="text-center">${orden.tipo_pago}</td>
                 <td class="text-center"><i class="fa-solid fa-file-pdf fa-2x"></i></td>

@@ -16,8 +16,9 @@ $productos = $Data['Orden_Productos'];
     <!-- ============================================================== -->
     <div class="row">
         <div class="col-12">
-            <h2>Ficha de la Orden # <?php echo htmlspecialchars($orden[0]['id_orden'] ?? ''); ?></h2>
+            <h2>Ficha de la Orden # <?= esc(folio_orden($orden[0]['id_orden'] ?? 0, $orden[0]['id_orden_ligada'] ?? null)) ?></h2>
         </div>
+        <?= view('admin/ordenes/_aviso_ligada', ['ordenFila' => $orden[0] ?? []]) ?>
         <div class="col-12">
             <div class="card">
                 <div class="card-body">

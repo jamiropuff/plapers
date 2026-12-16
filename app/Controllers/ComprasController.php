@@ -9,6 +9,9 @@ namespace App\Controllers;
  */
 class ComprasController extends BaseController
 {
+    /** folio_orden(): órdenes ligadas (compra mixta). */
+    protected $helpers = ['orden'];
+
     private const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 
     private const COMPROBANTE_EXT = ['jpg', 'jpeg', 'png', 'gif'];
@@ -26,8 +29,13 @@ class ComprasController extends BaseController
             return null;
         }
 
-        return \Config\Database::connect()->table('t_orden a')
+        $db = \Config\Database::connect();
+        $tablaOrden = $db->prefixTable('t_orden');
+
+        return $db->table('t_orden a')
             ->select('a.*, b.estatus_pedido, c.estatus_pago, d.tipo_pago')
+            // Compra mixta: orden de placas especiales ligada a esta orden.
+            ->select("(SELECT MIN(x.id_orden) FROM {$tablaOrden} x WHERE x.id_orden_ligada = a.id_orden AND x.id_estatus_pago <> 3) AS orden_especial", false)
             ->join('cat_estatus_pedido b', 'a.id_estatus_pedido = b.id_estatus_pedido', 'left')
             ->join('cat_estatus_pago c', 'a.id_estatus_pago = c.id_estatus_pago', 'left')
             ->join('cat_tipo_pago d', 'a.id_tipo_pago = d.id_tipo_pago', 'left')

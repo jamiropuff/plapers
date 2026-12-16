@@ -491,7 +491,7 @@ class UsuarioModel extends Model
      * Correo de solicitud de placas especiales (precio por cotizar).
      * Regresa true si se envió.
      */
-    public function envia_correo_especiales(int $Id_User, int $Id_Pedido): bool
+    public function envia_correo_especiales(int $Id_User, int $Id_Pedido, int $Id_Pedido_Ligado = 0): bool
     {
         $Datos_User = $this->obtiene_usuario_por_id($Id_User);
 
@@ -499,7 +499,17 @@ class UsuarioModel extends Model
             return false;
         }
 
-        $correo = 'Hola, recibimos tu diseño de placas especiales (pedido #' . $Id_Pedido . ').<br><br>'
+        helper('orden');
+        $folio = folio_orden($Id_Pedido, $Id_Pedido_Ligado);
+
+        // Compra mixta: el envío se cobró en la orden de placas normales.
+        $ligado = $Id_Pedido_Ligado > 0
+            ? 'Este pedido forma parte de tu compra #' . $Id_Pedido_Ligado . ': el envío ya se cobró en esa orden '
+              . 'y las placas de ambos pedidos se te entregan juntas.<br><br>'
+            : '';
+
+        $correo = 'Hola, recibimos tu diseño de placas especiales (pedido #' . $folio . ').<br><br>'
+            . $ligado
             . 'Nuestro personal revisará tu imagen y te enviaremos por correo el costo de cada placa. '
             . 'También podrás consultarlo en Mis Compras, dando click '
             . '<a href="' . base_url('compras/productos/' . $Id_Pedido) . '" target="_blank">aquí</a>.<br><br>'
@@ -510,7 +520,7 @@ class UsuarioModel extends Model
         $email = Services::email();
         $email->setFrom('ventas@plapers.com.mx', 'PLAPERS');
         $email->setTo($Datos_User['Email']);
-        $email->setSubject('Recibimos tu solicitud de placas especiales [# ' . $Id_Pedido . '] en PLAPERS');
+        $email->setSubject('Recibimos tu solicitud de placas especiales [# ' . $folio . '] en PLAPERS');
         $email->setMessage($correo);
         $email->setMailType('html');
 
@@ -555,17 +565,20 @@ class UsuarioModel extends Model
     public function borrador_correo_cotizacion(int $Id_Pedido): array
     {
         $orden = $this->db->table('plap_t_orden')
-            ->select('id_user, total')
+            ->select('id_user, total, id_orden_ligada')
             ->where('id_orden', $Id_Pedido)
             ->get()
             ->getRowArray();
+
+        helper('orden');
+        $folio = folio_orden($Id_Pedido, $orden['id_orden_ligada'] ?? null);
 
         $usuario = $orden ? $this->obtiene_usuario_por_id((int) $orden['id_user']) : null;
         $nombre = trim((string) ($usuario['Nombres'] ?? ''));
         $total = '$' . number_format((float) ($orden['total'] ?? 0), 2) . ' MXN';
 
         $mensaje = 'Hola' . ($nombre !== '' ? ' ' . $nombre : '') . ',' . "\n\n"
-            . 'Ya revisamos el diseño de tus placas especiales del pedido #' . $Id_Pedido
+            . 'Ya revisamos el diseño de tus placas especiales del pedido #' . $folio
             . ' y el total a pagar es de ' . $total . '.' . "\n\n"
             . 'Para que podamos fabricarlas puedes:' . "\n"
             . '- Pagar en línea con PayPal desde nuestro sitio, en Mis Compras, dentro de tu pedido.' . "\n"
@@ -574,7 +587,7 @@ class UsuarioModel extends Model
             . 'Muchas gracias.';
 
         return [
-            'asunto'  => 'Total a pagar de tus placas especiales [# ' . $Id_Pedido . '] en PLAPERS',
+            'asunto'  => 'Total a pagar de tus placas especiales [# ' . $folio . '] en PLAPERS',
             'mensaje' => $mensaje,
             'para'    => (string) ($usuario['Email'] ?? ''),
         ];
@@ -1022,6 +1035,44 @@ class UsuarioModel extends Model
         ];
     }
 
+    /** Datos del usuario para el formulario de edición del panel (null si no existe). */
+    public function datos_edicion_usuario(int $Id_User): ?array
+    {
+        $fila = $this->db->table('plap_t_usuarios tu')
+            ->select('tu.id_user, tu.username, tu.correo_electronico, tu.id_rol, tu.active, tu.id_tipo_usuario,
+                      tiu.nombres, tiu.paterno, tiu.materno')
+            ->join('plap_t_info_usuarios tiu', 'tu.id_user = tiu.id_user', 'left')
+            ->where('tu.id_user', $Id_User)
+            ->get()
+            ->getRowArray();
+
+        return $fila ?: null;
+    }
+
+    /** Catálogos para el formulario de edición: roles y tipos de usuario (precios). */
+    public function catalogos_edicion_usuario(): array
+    {
+        return [
+            'roles' => $this->db->table('plap_cat_roles')->select('id_rol, nom_rol')
+                ->where('activo', 1)->orderBy('id_rol')->get()->getResultArray(),
+            'tipos' => $this->db->table('plap_cat_tipo_usuario')->select('id_tipo_usuario, tipo_usuario')
+                ->orderBy('id_tipo_usuario')->get()->getResultArray(),
+        ];
+    }
+
+    /** ¿Otro usuario (distinto de $Id_User) ya usa ese valor en la columna? */
+    public function dato_en_uso(string $columna, string $valor, int $Id_User): bool
+    {
+        if (!in_array($columna, ['correo_electronico', 'username'], true) || $valor === '') {
+            return false;
+        }
+
+        return $this->db->table('plap_t_usuarios')
+            ->where($columna, $valor)
+            ->where('id_user !=', $Id_User)
+            ->countAllResults() > 0;
+    }
+
     public function edita_usuario(array $data)
     {
         $db = $this->db;
@@ -1036,8 +1087,15 @@ class UsuarioModel extends Model
             'id_rol'            => $data['id_rol']
         ];
 
+        foreach (['active', 'id_tipo_usuario', 'id_user_upd'] as $campo) {
+            if (isset($data[$campo])) {
+                $updateUsuarios[$campo] = (int) $data[$campo];
+            }
+        }
+        $updateUsuarios['fecha_upd'] = date('Y-m-d H:i:s');
+
         if (!empty($data['password'])) {
-            $updateUsuarios['password'] = password_hash($data['password'], PASSWORD_BCRYPT);
+            $updateUsuarios['password'] = $this->passHash($data['password']);
         }
 
         $db->table('t_usuarios')
@@ -1051,9 +1109,18 @@ class UsuarioModel extends Model
             'materno' => $data['materno']
         ];
 
-        $db->table('t_info_usuarios')
+        $tieneInfo = $db->table('t_info_usuarios')
             ->where('id_user', $data['id_user'])
-            ->update($updateInfo);
+            ->countAllResults() > 0;
+
+        if ($tieneInfo) {
+            $db->table('t_info_usuarios')
+                ->where('id_user', $data['id_user'])
+                ->update($updateInfo);
+        } else {
+            $db->table('t_info_usuarios')
+                ->insert($updateInfo + ['id_user' => $data['id_user']]);
+        }
 
         $db->transComplete();
 

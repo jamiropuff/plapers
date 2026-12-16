@@ -180,6 +180,10 @@ $routes->group('', ['filter' => PanelAccesos::filtro('usuarios')], static functi
     $routes->get('panel/usuarios/user', 'UserController::ver_usuarios');
     $routes->get('panel/usuarios/staff', 'UserController::ver_usuarios');
     $routes->post('panel/usuarios/lista', 'UserController::usuariosJSON');
+    $routes->get('panel/usuarios/editar/(:num)', 'UserController::editar_usuario/$1');
+    $routes->post('panel/usuarios/editar/(:num)', 'UserController::guardar_usuario/$1');
+    // Liga anterior de la tabla de usuarios
+    $routes->get('usuarios/editar/(:num)', 'UserController::editar_usuario/$1');
     // $routes->get('/users/create', 'UserController::crear_usuario');
     // $routes->get('/users/testpass', 'UserController::test_pass');
     // $routes->post('/users/update', 'UserController::update');

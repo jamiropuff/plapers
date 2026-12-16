@@ -4,6 +4,9 @@
 <?php //echo "<pre>", var_dump($Usuarios), "</pre>";
 ?>
 <div class="container-fluid">
+    <?php if (session()->getFlashdata('error')): ?>
+        <div class="alert alert-danger"><?= esc(session()->getFlashdata('error')) ?></div>
+    <?php endif; ?>
     <!-- ============================================================== -->
     <!-- Start Page Content -->
     <!-- ============================================================== -->
@@ -37,7 +40,7 @@
                                         <td class="text-center"><?= $usuario["Nom_Rol"]; ?></td>
                                         <td class="text-center"><?= $usuario["Activo"]; ?></td>
                                         <td class="text-center">
-                                            <a href="/usuarios/editar/<?= $usuario['Id_User'] ?>" title="Edita Usuario">
+                                            <a href="/panel/usuarios/editar/<?= (int) $usuario['Id_User'] ?>" title="Edita Usuario">
                                                 <i class="fa-solid fa-pencil"></i>
                                             </a>
                                         </td>

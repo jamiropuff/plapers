@@ -12,6 +12,9 @@ use Config\PanelAccesos;
 
 class OrdenesController extends BaseController
 {
+    /** folio_orden(): órdenes ligadas (compra mixta). */
+    protected $helpers = ['orden'];
+
     /**
      * Placas especiales: true = el personal captura el envío a mano.
      * false = se respeta el envío calculado al comprar ($192 por cada 20 placas).

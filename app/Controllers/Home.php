@@ -127,8 +127,29 @@ class Home extends BaseController
             'icon' => '<i class="fas fa-tachometer-alt"></i>'
         );
 
+        helper('orden');
+        $dashboard = new \App\Models\DashboardModel();
+
+        // Año a consultar: ?anio= si tiene ventas; si no, el año en curso.
+        $anios = $dashboard->aniosConVentas();
+        $anio = (int) $this->request->getGet('anio');
+        if (!in_array($anio, $anios, true)) {
+            $anio = (int) date('Y');
+        }
+        if (!in_array($anio, $anios, true)) {
+            array_unshift($anios, $anio);
+        }
+
         $data_main = array(
             'menu' => 'dashboard',
+            'anio' => $anio,
+            'anios' => $anios,
+            'resumen' => $dashboard->resumen($anio),
+            'ventasPorMes' => $dashboard->ventasPorMes($anio),
+            'mejorClientePorMes' => $dashboard->mejorClientePorMes($anio),
+            'ultimasCompras' => $dashboard->ultimasCompras(3),
+            // Diseño y Producción no ven importes (Config\PanelAccesos).
+            'verImportes' => \Config\PanelAccesos::puede('ver_importes'),
         );
 
         $data_session = array(
@@ -145,5 +166,7 @@ class Home extends BaseController
         echo view('admin/templates/breadcrumb', $data_breadcrumb);
         echo view('admin/home/default', $data_main);
         echo view('admin/templates/footer', $data_footer);
+        echo view('admin/scripts/dashboard', $data_main);
+        echo view('admin/templates/end', $data_footer);
     }
 }

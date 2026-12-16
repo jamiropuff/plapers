@@ -3,6 +3,7 @@
  * Ficha de pago del pedido: /compras/orden/{id_orden}
  */
 $idOrden = (int) $orden['id_orden'];
+$folio = folio_orden($idOrden, $orden['id_orden_ligada'] ?? null);
 $envioDomicilio = (int) $orden['id_tipo_envio'] === 1;
 $metodoPago = (int) $orden['id_tipo_pago'] === 1 ? 'PayPal' : 'Depósito bancario';
 $cantidadProductos = array_sum(array_map(static fn($p) => (int) $p['cantidad'], $productos));
@@ -15,12 +16,12 @@ $listaParaPagar = !empty($listaParaPagar);
         <div class="row mb-4">
             <div class="col-12 d-flex flex-wrap justify-content-between align-items-end gap-2">
                 <div>
-                    <h2 class="text-white fw-bold">Ficha de pago · Pedido #<?= $idOrden ?></h2>
+                    <h2 class="text-white fw-bold">Ficha de pago · Pedido #<?= $folio ?></h2>
                     <nav aria-label="breadcrumb">
                         <ol class="breadcrumb mb-0">
                             <li class="breadcrumb-item"><a href="<?= base_url() ?>" class="text-white-50">Inicio</a></li>
                             <li class="breadcrumb-item"><a href="<?= base_url('mis-compras') ?>" class="text-white-50">Mis Compras</a></li>
-                            <li class="breadcrumb-item active text-primary" aria-current="page">Ficha de pago #<?= $idOrden ?></li>
+                            <li class="breadcrumb-item active text-primary" aria-current="page">Ficha de pago #<?= $folio ?></li>
                         </ol>
                     </nav>
                 </div>
@@ -29,6 +30,8 @@ $listaParaPagar = !empty($listaParaPagar);
                 </span>
             </div>
         </div>
+
+        <?= view('cliente/pedido/_aviso_ligada', ['orden' => $orden]) ?>
 
         <!-- Contacto / Envío / Datos fiscales -->
         <div class="row g-4">

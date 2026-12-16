@@ -13,6 +13,9 @@ class OrdenModel extends Model
     protected $allowedFields = [];
     protected $DBGroup = 'default';
 
+    /** Orden especial (no cancelada) ligada a la orden normal "a". */
+    private const SQL_ORDEN_ESPECIAL = '(SELECT MIN(x.id_orden) FROM plap_t_orden x WHERE x.id_orden_ligada = a.id_orden AND x.id_estatus_pago <> 3) AS orden_especial';
+
     public function obtieneDatosOrden(
         $Id_Rol = 0,
         $Id_Tipo_Pago = 0,
@@ -55,6 +58,10 @@ class OrdenModel extends Model
         $condicionEspecial = "p.id_orden = a.id_orden AND p.imagen_personalizada IS NOT NULL AND p.imagen_personalizada <> ''";
         $builder->select("(SELECT COUNT(*) FROM plap_t_orden_producto p WHERE {$condicionEspecial}) AS especiales", false);
         $builder->select("(SELECT COUNT(*) FROM plap_t_orden_producto p WHERE {$condicionEspecial} AND p.precio_unitario <= 0) AS pendientes_cotizar", false);
+
+        // Compra mixta: orden normal ligada (en la especial) y orden especial ligada (en la normal).
+        $builder->select('a.id_orden_ligada');
+        $builder->select(self::SQL_ORDEN_ESPECIAL, false);
 
         // Omite cancelados
         $builder->where('a.id_estatus_pago !=', 3);
@@ -135,7 +142,9 @@ class OrdenModel extends Model
                 "Cat_Estatus_Pago" => $this->listadoPago(),
                 "Direccion_Facturacion" => $direccion_facturacion,
                 "Especiales" => (int) $row->especiales,
-                "Pendientes_Cotizar" => (int) $row->pendientes_cotizar
+                "Pendientes_Cotizar" => (int) $row->pendientes_cotizar,
+                "Id_Orden_Ligada" => $row->id_orden_ligada !== null ? (int) $row->id_orden_ligada : null,
+                "Orden_Especial" => $row->orden_especial !== null ? (int) $row->orden_especial : null
             ];
         }
 
@@ -160,6 +169,10 @@ class OrdenModel extends Model
         $builder->join('plap_cat_estatus_pago AS c', 'a.id_estatus_pago = c.id_estatus_pago');
         $builder->join('plap_cat_estatus_pedido AS d', 'a.id_estatus_pedido = d.id_estatus_pedido');
         $builder->join('plap_t_info_usuarios AS e', 'a.id_user = e.id_user');
+
+        // Compra mixta: orden normal ligada (en la especial) y orden especial ligada (en la normal).
+        $builder->select('a.id_orden_ligada');
+        $builder->select(self::SQL_ORDEN_ESPECIAL, false);
 
         if ($Id_Rol == 5) {
             $builder->where("(a.id_estatus_pedido = 3 OR a.id_estatus_pedido = 7 OR a.id_estatus_pedido = 8 OR a.id_estatus_pedido = 9)");
@@ -218,6 +231,10 @@ class OrdenModel extends Model
         $builder->join('plap_cat_estatus_pago AS c', 'a.id_estatus_pago = c.id_estatus_pago');
         $builder->join('plap_cat_estatus_pedido AS d', 'a.id_estatus_pedido = d.id_estatus_pedido');
         $builder->join('plap_t_info_usuarios AS e', 'a.id_user = e.id_user');
+
+        // Compra mixta: orden normal ligada (en la especial) y orden especial ligada (en la normal).
+        $builder->select('a.id_orden_ligada');
+        $builder->select(self::SQL_ORDEN_ESPECIAL, false);
         
         $builder->where("a.id_estatus_pago = 3");
         $builder->orderBy("a.id_orden", "DESC");
@@ -264,6 +281,10 @@ class OrdenModel extends Model
         $builder->join('plap_cat_estatus_pago c', 'a.id_estatus_pago = c.id_estatus_pago');
         $builder->join('plap_cat_estatus_pedido d', 'a.id_estatus_pedido = d.id_estatus_pedido');
         $builder->join('plap_t_info_usuarios e', 'a.id_user = e.id_user');
+
+        // Compra mixta: orden normal ligada (en la especial) y orden especial ligada (en la normal).
+        $builder->select('a.id_orden_ligada');
+        $builder->select(self::SQL_ORDEN_ESPECIAL, false);
 
         $builder->where('a.id_orden', $Id_Orden);
 

@@ -489,6 +489,13 @@ class CarritoController extends BaseController
                     $idDireccion, $idFacturacion, $notas, $idUso
                 );
                 $this->registrarRenglones($token, $idOrdenEspecial, $detalleEspecial);
+
+                // Compra mixta: la orden especial queda ligada a la normal (se envían juntas).
+                if ($idOrden) {
+                    $db->table('plap_t_orden')
+                        ->where('id_orden', $idOrdenEspecial)
+                        ->update(['id_orden_ligada' => $idOrden]);
+                }
             }
 
             // 11. Verificar y confirmar transacción
@@ -545,7 +552,7 @@ class CarritoController extends BaseController
 
                     $msg = 'No fue posible conectar con PayPal. Intenta de nuevo en unos minutos.';
                     if ($idOrdenEspecial) {
-                        $msg .= ' Tu solicitud de placas especiales sí se registró (pedido #' . $idOrdenEspecial . ').';
+                        $msg .= ' Tu solicitud de placas especiales sí se registró (pedido #' . $idOrdenEspecial . '(' . $idOrden . ')).';
                     }
 
                     throw new \RuntimeException($msg);
@@ -589,7 +596,7 @@ class CarritoController extends BaseController
             // Correo de solicitud de placas especiales (precio por cotizar).
             if ($idOrdenEspecial) {
                 try {
-                    if (!$this->usuarioModel->envia_correo_especiales($idUsuario, $idOrdenEspecial)) {
+                    if (!$this->usuarioModel->envia_correo_especiales($idUsuario, $idOrdenEspecial, $idOrden)) {
                         log_message('error', 'No se envió el correo de placas especiales de la orden ' . $idOrdenEspecial);
                     }
                 } catch (\Throwable $e) {

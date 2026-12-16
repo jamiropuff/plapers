@@ -7,6 +7,9 @@ use App\Libraries\DomicilioFiscalValidator;
 
 class ClientesController extends BaseController
 {
+    /** folio_orden(): órdenes ligadas (compra mixta). */
+    protected $helpers = ['orden'];
+
     public array $acceso = ["1", "3"];
 
     public function ver_clientes()
@@ -378,7 +381,7 @@ class ClientesController extends BaseController
         $builder = $db->table('t_orden a');
         $builder->select('
             a.id_orden, a.fecha_pedido, a.total, a.subtotal, a.iva, a.envio,
-            a.id_estatus_pedido, a.id_estatus_pago, a.id_tipo_pago,
+            a.id_estatus_pedido, a.id_estatus_pago, a.id_tipo_pago, a.id_orden_ligada,
             b.estatus_pedido, c.estatus_pago, d.tipo_pago
         ');
         // Placas especiales: cuántas tiene la orden y cuántas siguen sin precio.
@@ -386,6 +389,9 @@ class ClientesController extends BaseController
         $condicionEspecial = "p.id_orden = a.id_orden AND p.imagen_personalizada IS NOT NULL AND p.imagen_personalizada <> ''";
         $builder->select("(SELECT COUNT(*) FROM {$tablaProductos} p WHERE {$condicionEspecial}) AS especiales", false);
         $builder->select("(SELECT COUNT(*) FROM {$tablaProductos} p WHERE {$condicionEspecial} AND p.precio_unitario <= 0) AS pendientes", false);
+        // Compra mixta: orden de placas especiales ligada a esta orden (se envían juntas).
+        $tablaOrden = $db->prefixTable('t_orden');
+        $builder->select("(SELECT MIN(x.id_orden) FROM {$tablaOrden} x WHERE x.id_orden_ligada = a.id_orden AND x.id_estatus_pago <> 3) AS orden_especial", false);
         $builder->join('cat_estatus_pedido b', 'a.id_estatus_pedido = b.id_estatus_pedido', 'left');
         $builder->join('cat_estatus_pago c', 'a.id_estatus_pago = c.id_estatus_pago', 'left');
         $builder->join('cat_tipo_pago d', 'a.id_tipo_pago = d.id_tipo_pago', 'left');

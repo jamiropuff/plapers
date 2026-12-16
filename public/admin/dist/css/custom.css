@@ -67,3 +67,6 @@ table.dataTable>thead>tr>th:not(.sorting_disabled), table.dataTable>thead>tr>td:
     white-space: nowrap;
     letter-spacing: .02em;
 }
+.fs-totales {
+    font-size: 1.6rem;
+}

@@ -32,13 +32,14 @@ $puedeCotizar = $PuedeCotizar ?? true;
     <!-- ============================================================== -->
     <div class="row">
         <div class="col-12 d-flex justify-content-between align-items-center mb-2">
-            <h2 class="mb-0">Productos de la Orden # <?php echo htmlspecialchars($orden[0]['id_orden'] ?? ''); ?></h2>
+            <h2 class="mb-0">Productos de la Orden # <?= esc(folio_orden($orden[0]['id_orden'] ?? 0, $orden[0]['id_orden_ligada'] ?? null)) ?></h2>
             <?php if (!$verDatosCliente) { ?>
                 <button type="button" class="btn btn-dark no-print" onclick="window.print()">
                     <i class="fa-solid fa-print me-1"></i> Imprimir
                 </button>
             <?php } ?>
         </div>
+        <?= view('admin/ordenes/_aviso_ligada', ['ordenFila' => $orden[0] ?? []]) ?>
         <div class="col-12">
             <div class="card">
                 <div class="card-body">

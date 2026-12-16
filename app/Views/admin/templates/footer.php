@@ -38,9 +38,7 @@
 <?php endif ?>
 <script src="<?= base_url() ?>/admin/assets/extra-libs/jvector/jquery-jvectormap-2.0.2.min.js"></script>
 <script src="<?= base_url() ?>/admin/assets/extra-libs/jvector/jquery-jvectormap-world-mill-en.js"></script>
-<?php if ($menu == 'dashboard'): ?>
-<script src="<?= base_url() ?>/admin/dist/js/pages/dashboards/dashboard1.min.js"></script>
-<?php endif ?>
+<?php /* Dashboard: sus gráficas las dibuja admin/scripts/dashboard (datos reales). */ ?>
 <!-- Select2 -->
 <script src="<?= base_url() ?>/admin/assets/plugins/select2/js/select2.full.min.js"></script>
 <!-- DataTables  & Plugins -->

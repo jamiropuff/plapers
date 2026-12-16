@@ -3,6 +3,7 @@
  * Detalle de un pedido del cliente: /compras/productos/{id_orden}
  */
 $idOrden = (int) $orden['id_orden'];
+$folio = folio_orden($idOrden, $orden['id_orden_ligada'] ?? null);
 $esDeposito = (int) $orden['id_tipo_pago'] === 2;
 $requiereFactura = (int) $orden['id_facturacion'] > 0;
 
@@ -19,16 +20,18 @@ $pagoCancelado = service('request')->getGet('pago') === 'cancelado';
     <div class="container">
         <div class="row mb-4">
             <div class="col-12">
-                <h2 class="text-white fw-bold">Pedido #<?= $idOrden ?></h2>
+                <h2 class="text-white fw-bold">Pedido #<?= $folio ?></h2>
                 <nav aria-label="breadcrumb">
                     <ol class="breadcrumb mb-0">
                         <li class="breadcrumb-item"><a href="<?= base_url() ?>" class="text-white-50">Inicio</a></li>
                         <li class="breadcrumb-item"><a href="<?= base_url('mis-compras') ?>" class="text-white-50">Mis Compras</a></li>
-                        <li class="breadcrumb-item active text-primary" aria-current="page">Pedido #<?= $idOrden ?></li>
+                        <li class="breadcrumb-item active text-primary" aria-current="page">Pedido #<?= $folio ?></li>
                     </ol>
                 </nav>
             </div>
         </div>
+
+        <?= view('cliente/pedido/_aviso_ligada', ['orden' => $orden]) ?>
 
         <?php if (session()->getFlashdata('error')): ?>
             <div class="alert alert-danger"><?= esc(session()->getFlashdata('error')) ?></div>

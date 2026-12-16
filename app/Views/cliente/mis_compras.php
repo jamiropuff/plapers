@@ -68,7 +68,18 @@
                                                 && (float) $orden->total > 0 && (int) $orden->id_estatus_pago === 1;
                                             ?>
                                             <tr class="border-secondary">
-                                                <td class="ps-4 fw-bold text-primary">#<?= esc($orden->id_orden) ?></td>
+                                                <td class="ps-4 fw-bold text-primary">
+                                                    #<?= esc(folio_orden($orden->id_orden, $orden->id_orden_ligada ?? null)) ?>
+                                                    <?php if ((int) ($orden->id_orden_ligada ?? 0) > 0): ?>
+                                                        <div class="small fw-normal text-white-50">Placas especiales de tu pedido #<?= (int) $orden->id_orden_ligada ?></div>
+                                                    <?php elseif ((int) ($orden->orden_especial ?? 0) > 0): ?>
+                                                        <div class="small fw-normal">
+                                                            <a href="<?= base_url('compras/productos/' . (int) $orden->orden_especial) ?>" class="text-white-50" title="Misma compra: se entregan juntas">
+                                                                <i class="fa-solid fa-link me-1"></i>+ placas especiales #<?= (int) $orden->orden_especial ?>
+                                                            </a>
+                                                        </div>
+                                                    <?php endif; ?>
+                                                </td>
                                                 <td class="small text-white-50"><?= esc($orden->fecha_pedido ? date('d/m/Y', strtotime($orden->fecha_pedido)) : 'N/A') ?></td>
                                                 <td>
                                                     <span class="badge bg-info text-dark">

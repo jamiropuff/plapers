@@ -283,6 +283,136 @@ class UserController extends BaseController
         echo view('admin/templates/end', $data_footer);
     }
 
+    /** GET panel/usuarios/editar/{id}: formulario para editar un usuario (solo Admin, por ruta). */
+    public function editar_usuario($idUsuario = null)
+    {
+        $idUsuario = (int) $idUsuario;
+        $usuario = $this->userModel->datos_edicion_usuario($idUsuario);
+
+        if (!$usuario) {
+            return redirect()->to(base_url('panel/usuarios/user'))
+                ->with('error', 'No se encontró el usuario #' . $idUsuario . '.');
+        }
+
+        // Si se regresa por un error de validación, se muestra lo capturado.
+        $capturado = session()->getFlashdata('capturado');
+        if (is_array($capturado)) {
+            $usuario = array_merge($usuario, $capturado);
+        }
+
+        $session = session();
+        $catalogos = $this->userModel->catalogos_edicion_usuario();
+
+        $data_main = [
+            'menu'      => 'usuarios',
+            'usuario'   => $usuario,
+            'roles'     => $catalogos['roles'],
+            'tipos'     => $catalogos['tipos'],
+            'esPropio'  => $idUsuario === (int) $session->get('User_ID'),
+            'volverUrl' => base_url('panel/usuarios/' . ((int) $usuario['id_rol'] === 2 ? 'user' : 'staff')),
+        ];
+
+        $data_footer = ['menu' => 'usuarios'];
+
+        echo view('admin/templates/header');
+        echo view('admin/templates/nav-top', ['session' => $session]);
+        echo view('admin/templates/nav-aside');
+        echo view('admin/templates/breadcrumb', [
+            'title' => 'Editar usuario',
+            'icon'  => '<i class="fa-solid fa-user-pen"></i>',
+        ]);
+        echo view('admin/users/editar', $data_main);
+        echo view('admin/templates/footer', $data_footer);
+        echo view('admin/templates/end', $data_footer);
+    }
+
+    /** POST panel/usuarios/editar/{id}: guarda los cambios del usuario. */
+    public function guardar_usuario($idUsuario = null)
+    {
+        $idUsuario = (int) $idUsuario;
+        $actual = $this->userModel->datos_edicion_usuario($idUsuario);
+        $urlEditar = base_url('panel/usuarios/editar/' . $idUsuario);
+
+        if (!$actual) {
+            return redirect()->to(base_url('panel/usuarios/user'))
+                ->with('error', 'No se encontró el usuario #' . $idUsuario . '.');
+        }
+
+        $post = fn (string $campo) => trim((string) $this->request->getPost($campo));
+
+        $datos = [
+            'id_user'         => $idUsuario,
+            'user'            => $post('username'),
+            'email'           => mb_strtolower($post('correo_electronico')),
+            'nombres'         => $post('nombres'),
+            'paterno'         => $post('paterno'),
+            'materno'         => $post('materno'),
+            'id_rol'          => (int) $this->request->getPost('id_rol'),
+            'id_tipo_usuario' => (int) $this->request->getPost('id_tipo_usuario'),
+            'active'          => $this->request->getPost('active') === '1' ? 1 : 0,
+            'password'        => (string) $this->request->getPost('password'),
+            'id_user_upd'     => (int) session()->get('User_ID'),
+        ];
+        $confirmacion = (string) $this->request->getPost('password_confirm');
+
+        // Tu propia cuenta: no puedes desactivarte ni quitarte el rol de Administrador.
+        if ($idUsuario === (int) session()->get('User_ID')) {
+            $datos['active'] = 1;
+            $datos['id_rol'] = (int) $actual['id_rol'];
+        }
+
+        $catalogos = $this->userModel->catalogos_edicion_usuario();
+        $errores = [];
+
+        if ($datos['nombres'] === '') {
+            $errores[] = 'El nombre es obligatorio.';
+        }
+        if (!filter_var($datos['email'], FILTER_VALIDATE_EMAIL)) {
+            $errores[] = 'Escribe un correo electrónico válido.';
+        } elseif ($this->userModel->dato_en_uso('correo_electronico', $datos['email'], $idUsuario)) {
+            $errores[] = 'Ese correo electrónico ya lo usa otro usuario.';
+        }
+        if ($datos['user'] !== '' && $this->userModel->dato_en_uso('username', $datos['user'], $idUsuario)) {
+            $errores[] = 'Ese nombre de usuario ya lo usa otro usuario.';
+        }
+        if (!in_array($datos['id_rol'], array_map('intval', array_column($catalogos['roles'], 'id_rol')), true)) {
+            $errores[] = 'Selecciona un rol válido.';
+        }
+        if (!in_array($datos['id_tipo_usuario'], array_map('intval', array_column($catalogos['tipos'], 'id_tipo_usuario')), true)) {
+            $errores[] = 'Selecciona un tipo de usuario válido.';
+        }
+        if ($datos['password'] !== '') {
+            if (mb_strlen($datos['password']) < 8) {
+                $errores[] = 'La nueva contraseña debe tener al menos 8 caracteres.';
+            } elseif ($datos['password'] !== $confirmacion) {
+                $errores[] = 'La confirmación no coincide con la nueva contraseña.';
+            }
+        }
+
+        if ($errores) {
+            return redirect()->to($urlEditar)
+                ->with('errores', $errores)
+                ->with('capturado', [
+                    'username'           => $datos['user'],
+                    'correo_electronico' => $datos['email'],
+                    'nombres'            => $datos['nombres'],
+                    'paterno'            => $datos['paterno'],
+                    'materno'            => $datos['materno'],
+                    'id_rol'             => $datos['id_rol'],
+                    'id_tipo_usuario'    => $datos['id_tipo_usuario'],
+                    'active'             => $datos['active'],
+                ]);
+        }
+
+        $respuesta = $this->userModel->edita_usuario($datos);
+
+        if ((int) ($respuesta['Code'] ?? 0) !== REQUEST_SUCCESS) {
+            return redirect()->to($urlEditar)->with('errores', ['No se pudieron guardar los cambios, intenta de nuevo.']);
+        }
+
+        return redirect()->to($urlEditar)->with('success', 'Los datos del usuario se guardaron correctamente.');
+    }
+
     public function usuariosJSON()
     {
         $session = session();

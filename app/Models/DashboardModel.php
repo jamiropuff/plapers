@@ -228,6 +228,113 @@ class DashboardModel extends Model
         return array_values($compras);
     }
 
+    /* =====================================================
+       DASHBOARD DE PRODUCCIÓN (rol 5): solo placas, sin importes.
+    ===================================================== */
+
+    /** Estatus de pedido "En producción" (envío / recolección). */
+    private const EN_PRODUCCION = [2, 6];
+
+    /** Estatus por los que ya pasó la fabricación: Fabricado, Enviado y Finalizado. */
+    private const YA_FABRICADO = [3, 4, 7, 8, 9];
+
+    /** Fecha en que se fabricó; las órdenes antiguas sin fecha_fabricado usan la de envío o cierre. */
+    private const FECHA_FABRICADO = 'COALESCE(o.fecha_fabricado, o.fecha_enviado, o.fecha_completo)';
+
+    /** Renglones de placas de órdenes pagadas ya fabricadas en el año. */
+    private function placasFabricadasDelAnio(int $anio)
+    {
+        return $this->db->table('plap_t_orden_producto p')
+            ->join('plap_t_orden o', 'o.id_orden = p.id_orden')
+            ->join('plap_cat_productos b', 'b.id_producto = p.id_producto')
+            ->where('o.id_estatus_pago', self::PAGADA)
+            ->whereIn('o.id_estatus_pedido', self::YA_FABRICADO)
+            ->where('YEAR(' . self::FECHA_FABRICADO . ') = ' . $anio, null, false)
+            ->whereIn('b.id_categoria', self::CATEGORIAS_PLACA);
+    }
+
+    /** Años con placas fabricadas, del más reciente al más antiguo. */
+    public function aniosConProduccion(): array
+    {
+        $filas = $this->db->table('plap_t_orden o')
+            ->select('DISTINCT YEAR(' . self::FECHA_FABRICADO . ') AS anio', false)
+            ->where('o.id_estatus_pago', self::PAGADA)
+            ->whereIn('o.id_estatus_pedido', self::YA_FABRICADO)
+            ->where(self::FECHA_FABRICADO . ' IS NOT NULL', null, false)
+            ->orderBy('anio', 'DESC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn ($f) => (int) $f['anio'], $filas);
+    }
+
+    /** Órdenes pagadas en producción (lo que Producción ve en Activas), la entrega más próxima primero. */
+    public function ordenesPendientesProduccion(): array
+    {
+        $tablaProducto = $this->db->prefixTable('t_orden_producto');
+        $tablaCatalogo = $this->db->prefixTable('cat_productos');
+        $categorias = implode(',', self::CATEGORIAS_PLACA);
+
+        $ordenes = $this->db->table('plap_t_orden o')
+            ->select('o.id_orden, o.id_orden_ligada, o.id_user, o.id_tipo_envio, o.fecha_produccion, o.fecha_entrega, i.nombres, i.paterno, i.materno')
+            ->select("(SELECT COALESCE(SUM(p.cantidad), 0) FROM {$tablaProducto} p JOIN {$tablaCatalogo} b ON b.id_producto = p.id_producto
+                       WHERE p.id_orden = o.id_orden AND b.id_categoria IN ({$categorias})) AS placas", false)
+            ->join('plap_t_info_usuarios i', 'i.id_user = o.id_user', 'left')
+            ->where('o.id_estatus_pago', self::PAGADA)
+            ->whereIn('o.id_estatus_pedido', self::EN_PRODUCCION)
+            ->orderBy('o.fecha_entrega IS NULL', 'ASC', false)
+            ->orderBy('o.fecha_entrega', 'ASC')
+            ->orderBy('o.id_orden', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(fn ($o) => [
+            'id_orden'         => (int) $o['id_orden'],
+            'id_orden_ligada'  => $o['id_orden_ligada'] !== null ? (int) $o['id_orden_ligada'] : null,
+            'cliente'          => $this->nombreCompleto($o),
+            'recoleccion'      => (int) $o['id_tipo_envio'] === 2,
+            'placas'           => (int) $o['placas'],
+            'fecha_produccion' => $o['fecha_produccion'],
+            'fecha_entrega'    => $o['fecha_entrega'],
+        ], $ordenes);
+    }
+
+    /** Placas fabricadas en el año y órdenes a las que pertenecen. */
+    public function resumenProduccion(int $anio): array
+    {
+        $fila = $this->placasFabricadasDelAnio($anio)
+            ->select('COALESCE(SUM(p.cantidad), 0) AS placas, COUNT(DISTINCT o.id_orden) AS ordenes', false)
+            ->get()
+            ->getRowArray();
+
+        return [
+            'placas'  => (int) ($fila['placas'] ?? 0),
+            'ordenes' => (int) ($fila['ordenes'] ?? 0),
+        ];
+    }
+
+    /** 12 meses: placas fabricadas y órdenes de cada mes (0 si no hubo). */
+    public function produccionPorMes(int $anio): array
+    {
+        $meses = [];
+        for ($m = 1; $m <= 12; $m++) {
+            $meses[$m] = ['mes' => $m, 'placas' => 0, 'ordenes' => 0];
+        }
+
+        $filas = $this->placasFabricadasDelAnio($anio)
+            ->select('MONTH(' . self::FECHA_FABRICADO . ') AS mes, SUM(p.cantidad) AS placas, COUNT(DISTINCT o.id_orden) AS ordenes', false)
+            ->groupBy('mes')
+            ->get()
+            ->getResultArray();
+
+        foreach ($filas as $f) {
+            $meses[(int) $f['mes']]['placas'] = (int) $f['placas'];
+            $meses[(int) $f['mes']]['ordenes'] = (int) $f['ordenes'];
+        }
+
+        return array_values($meses);
+    }
+
     private function nombreCompleto(array $u): string
     {
         $nombre = trim(preg_replace('/\s+/', ' ', ($u['nombres'] ?? '') . ' ' . ($u['paterno'] ?? '') . ' ' . ($u['materno'] ?? '')));

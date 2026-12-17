@@ -130,15 +130,42 @@ class Home extends BaseController
         helper('orden');
         $dashboard = new \App\Models\DashboardModel();
 
+        $data_session = array(
+            'session' => $session
+        );
+
+        $data_footer = array(
+            'menu' => 'dashboard',
+        );
+
+        // Producción no ve ventas: solo sus placas pendientes y las fabricadas.
+        if ((int) $session->get('Rol') === 5) {
+            $anios = $dashboard->aniosConProduccion();
+            $anio = $this->anioElegido($anios);
+
+            $data_main = array(
+                'menu' => 'dashboard',
+                'anio' => $anio,
+                'anios' => $anios,
+                'pendientes' => $dashboard->ordenesPendientesProduccion(),
+                'resumen' => $dashboard->resumenProduccion($anio),
+                'produccionPorMes' => $dashboard->produccionPorMes($anio),
+            );
+
+            echo view('admin/templates/header');
+            echo view('admin/templates/nav-top', $data_session);
+            echo view('admin/templates/nav-aside');
+            echo view('admin/templates/breadcrumb', $data_breadcrumb);
+            echo view('admin/home/produccion', $data_main);
+            echo view('admin/templates/footer', $data_footer);
+            echo view('admin/scripts/dashboard-produccion', $data_main);
+            echo view('admin/templates/end', $data_footer);
+            return;
+        }
+
         // Año a consultar: ?anio= si tiene ventas; si no, el año en curso.
         $anios = $dashboard->aniosConVentas();
-        $anio = (int) $this->request->getGet('anio');
-        if (!in_array($anio, $anios, true)) {
-            $anio = (int) date('Y');
-        }
-        if (!in_array($anio, $anios, true)) {
-            array_unshift($anios, $anio);
-        }
+        $anio = $this->anioElegido($anios);
 
         $data_main = array(
             'menu' => 'dashboard',
@@ -152,14 +179,6 @@ class Home extends BaseController
             'verImportes' => \Config\PanelAccesos::puede('ver_importes'),
         );
 
-        $data_session = array(
-            'session' => $session
-        );
-
-        $data_footer = array(
-            'menu' => 'dashboard',
-        );
-
         echo view('admin/templates/header');
         echo view('admin/templates/nav-top', $data_session);
         echo view('admin/templates/nav-aside');
@@ -168,5 +187,22 @@ class Home extends BaseController
         echo view('admin/templates/footer', $data_footer);
         echo view('admin/scripts/dashboard', $data_main);
         echo view('admin/templates/end', $data_footer);
+    }
+
+    /**
+     * Año a consultar: ?anio= si está en $anios; si no, el año en curso
+     * (que se agrega a $anios para que aparezca en el selector).
+     */
+    private function anioElegido(array &$anios): int
+    {
+        $anio = (int) $this->request->getGet('anio');
+        if (!in_array($anio, $anios, true)) {
+            $anio = (int) date('Y');
+        }
+        if (!in_array($anio, $anios, true)) {
+            array_unshift($anios, $anio);
+        }
+
+        return $anio;
     }
 }
